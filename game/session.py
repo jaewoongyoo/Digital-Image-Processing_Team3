@@ -29,8 +29,6 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
             webcam.configure(camera)
         cv2.namedWindow('Hand Beat', cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
         cv2.resizeWindow('Hand Beat', DISPLAY_WIDTH, DISPLAY_HEIGHT)
-        if camera is not None:
-            webcam.show_settings()
         play(chart['notes'], audio, camera, audio_offset_ms / 1000)
     except (OSError, ValueError, KeyError, RuntimeError, cv2.error, pygame.error) as exc:
         print(f'Hand Beat error: {exc}', file=sys.stderr)
@@ -58,7 +56,7 @@ def play(notes, audio, camera, audio_offset):
         else:
             frame, point = webcam.read(camera)
 
-        controls = keyboard_input.poll()
+        controls = keyboard_input.poll(keyboard=camera is None)
         if controls.quit_requested:
             break
         if controls.reset:
@@ -77,13 +75,15 @@ def play(notes, audio, camera, audio_offset):
         now = stamp - start - audio_offset
         held_lanes = set()
         if state == 'playing':
-            down = pygame.key.get_pressed()
-            held_lanes = {i for i, key in enumerate(keyboard_input.LANE_KEYS) if down[key]}
+            if camera is None:
+                down = pygame.key.get_pressed()
+                held_lanes = {i for i, key in enumerate(keyboard_input.LANE_KEYS) if down[key]}
             held = None
             if camera is not None and point is not None and HOLD_TOP <= point[1] < 480:
                 held = min(3, point[0] // 160)
             lane = detector.update(point, stamp, game.active is not None)
-            for hit_lane in controls.pressed + ([] if lane is None else [lane]):
+            hits = controls.pressed if camera is None else ([] if lane is None else [lane])
+            for hit_lane in hits:
                 effects.trigger(hit_lane, stamp)
                 game.hit(hit_lane, now)
             if game.active is not None and game.active['lane'] in held_lanes:
@@ -94,4 +94,4 @@ def play(notes, audio, camera, audio_offset):
             if game.finished and not audio.busy():
                 state = 'result'
         cv2.imshow('Hand Beat', draw(frame, game, now, state, point, fps,
-                                       effects, held_lanes, stamp))
+                                       effects, held_lanes, stamp, keyboard_mode=camera is None))

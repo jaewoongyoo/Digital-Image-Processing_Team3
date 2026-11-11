@@ -1,6 +1,5 @@
-"""Capture webcam frames and show the HSV calibration preview."""
+"""Capture camera frames; keep tracking independent of calibration windows."""
 import cv2
-import numpy as np
 
 from vision.hand_tracker import track
 
@@ -9,7 +8,7 @@ def configure(camera):
     camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
     if not camera.isOpened():
-        raise RuntimeError('Cannot open webcam. Try --keyboard or --camera 1.')
+        raise RuntimeError('Cannot open webcam. Try keyboard_main.py or --camera 1.')
 
 
 def show_settings():
@@ -25,8 +24,6 @@ def read(camera):
     if not ok:
         raise RuntimeError('Webcam disconnected or frame unavailable.')
     frame = cv2.resize(cv2.flip(frame, 1), (640, 480))
-    lower = [cv2.getTrackbarPos(f'{c} low', 'HSV settings') for c in 'HSV']
-    upper = [cv2.getTrackbarPos(f'{c} high', 'HSV settings') for c in 'HSV']
-    point, raw, mask = track(frame, lower, upper)
-    cv2.imshow('HSV settings', np.hstack((raw, mask)))
+    # Preserve the existing tracker until the hand-recognition replacement lands.
+    point, _, _ = track(frame, (35, 80, 60), (85, 255, 255))
     return frame, point

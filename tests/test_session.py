@@ -24,17 +24,34 @@ class SessionTests(unittest.TestCase):
             play(notes, Mock(), camera, 0)
         return game
 
-    def test_keyboard_hold_in_camera_and_keyboard_modes(self):
-        for camera, point in ((object(), None), (object(), (80, 450)), (None, None)):
-            with self.subTest(camera=camera, point=point):
-                game = self.run_keyboard_hold(camera, point)
-                self.assertEqual(game.success['hold'], 1)
-                self.assertEqual(game.counts['MISS'], 0)
+    def test_keyboard_hold_in_keyboard_mode(self):
+        game = self.run_keyboard_hold(None, None)
+        self.assertEqual(game.success['hold'], 1)
+        self.assertEqual(game.counts['MISS'], 0)
 
-    def test_releasing_keyboard_hold_in_camera_mode_misses(self):
-        game = self.run_keyboard_hold(object(), None, release=True)
+    def test_releasing_keyboard_hold_misses(self):
+        game = self.run_keyboard_hold(None, None, release=True)
         self.assertEqual(game.counts['MISS'], 1)
         self.assertEqual(game.success['hold'], 0)
+
+    def test_camera_mode_ignores_keyboard_notes(self):
+        for point in (None, (80, 450)):
+            with self.subTest(point=point), \
+                 patch('game.session.pygame.key.get_pressed') as keys:
+                game = self.run_keyboard_hold(object(), point)
+                self.assertEqual(game.success['hold'], 0)
+                self.assertEqual(game.counts['MISS'], 1)
+                keys.assert_not_called()
+
+    def test_camera_controls_do_not_create_keyboard_window(self):
+        from interface.keyboard_input import poll
+        with patch('interface.keyboard_input.pygame.display.init') as display, \
+             patch('interface.keyboard_input.pygame.event.get') as events, \
+             patch('interface.keyboard_input.cv2.waitKey', return_value=32), \
+             patch('interface.keyboard_input.cv2.getWindowProperty', return_value=1):
+            self.assertTrue(poll(keyboard=False).begin)
+            display.assert_not_called()
+            events.assert_not_called()
 
 
 if __name__ == '__main__':

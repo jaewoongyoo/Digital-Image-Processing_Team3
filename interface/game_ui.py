@@ -46,13 +46,13 @@ def draw_hold_tail(frame, x, top, bottom):
     distance = np.abs(np.arange(left, right, dtype=np.float32) - x) / 20
     profile = np.clip((1 - distance) * 10, 0, 1)
     alpha = np.broadcast_to(profile[None, :, None], region.shape[:2] + (1,))
-    edge = np.array((10, 155, 195), dtype=np.float32)
-    core = np.array((70, 255, 255), dtype=np.float32)
+    edge = np.array((9, 140, 176), dtype=np.float32)
+    core = np.array((63, 230, 230), dtype=np.float32)
     color = edge + (core - edge) * np.maximum(0, 1 - distance)[None, :, None]
     region[:] = (region * (1 - alpha) + color * alpha).astype(np.uint8)
     if 0 <= top < bottom:
         cv2.ellipse(frame, (x, top), (19, min(5, bottom - top)), 0, 0, 180,
-                    (30, 245, 245), -1, cv2.LINE_AA)
+                    (27, 221, 221), -1, cv2.LINE_AA)
 
 
 class PadEffects:
@@ -106,7 +106,7 @@ def text(frame, label, y, scale=0.65):
     cv2.putText(frame, label, (15, y), cv2.FONT_HERSHEY_SIMPLEX, scale, (255, 255, 255), 2)
 
 
-def draw(frame, game, now, state, point, fps, effects=None, held_lanes=(), timestamp=None):
+def draw(frame, game, now, state, point, fps, effects=None, held_lanes=(), timestamp=None, keyboard_mode=False):
     frame = (frame * 0.35).astype('uint8')
     for x in (160, 320, 480):
         cv2.line(frame, (x, 90), (x, 480), (95, 95, 95), 1)
@@ -133,9 +133,11 @@ def draw(frame, game, now, state, point, fps, effects=None, held_lanes=(), times
     if point is not None:
         cv2.circle(frame, point, 12, (0, 255, 0), 3)
     text(frame, f'HAND BEAT   Score {game.score}   Combo {game.combo}', 30)
-    text(frame, f'{fps:.0f} FPS | D F J K | ESC quit | R reset', 60, 0.5)
+    inputs = 'D F J K' if keyboard_mode else 'Hand tracking'
+    text(frame, f'{fps:.0f} FPS | {inputs} | ESC quit | R reset', 60, 0.5)
     if state == 'ready':
-        text(frame, 'SPACE: start | Green marker: raise then strike', 170, 0.55)
+        hint = 'D F J K: strike / hold' if keyboard_mode else 'Hand: raise then strike'
+        text(frame, f'SPACE: start | {hint}', 170, 0.55)
     elif state == 'countdown':
         text(frame, f'Starting in {max(1, int(-now) + 1)}', 170)
     elif state == 'result':

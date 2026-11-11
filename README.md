@@ -1,5 +1,14 @@
 # Hand Beat
 
+## Launch modes
+
+- `python main.py`: camera game window only; hand tracking judges notes. No HSV settings or keyboard panel.
+- `python keyboard_main.py`: keyboard-only development without a camera. Focus the Keyboard input window and use D/F/J/K; keep the key down for HOLD notes.
+- Both modes: SPACE starts, R resets, ESC quits.
+- The current tracker's internal HSV processing remains in place. Integrate the team's replacement hand tracker through `vision/webcam.py:read()`.
+- Legacy HSV settings-window instructions below no longer apply to the default launch.
+
+
 OpenCV로 웹캠의 색상 마커를 추적해 플레이하는 비접촉식 4레인 리듬게임입니다. 손을 내려치는 **TAP**과 같은 위치를 유지하는 **HOLD**를 지원하며, 현재는 기본 기능을 구현한 프로토타입 단계입니다.
 
 ## 주요 기능
@@ -32,7 +41,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 
 # 키보드로 먼저 테스트
-python main.py --keyboard
+python keyboard_main.py
 
 # 웹캠으로 플레이
 python main.py
