@@ -9,12 +9,12 @@ import pygame
 
 from game.game_manager import GameManager
 from game.note_manager import load_chart
-from gesture.gesture_detector import GestureDetector
+from gesture.gesture_detector import FistDetector
 from interface import keyboard_input
 from interface.audio_manager import AudioManager, create_demo
 from interface.game_ui import draw, PadEffects
 from vision import webcam
-from settings import DISPLAY_WIDTH, DISPLAY_HEIGHT, HOLD_TOP
+from settings import DISPLAY_WIDTH, DISPLAY_HEIGHT
 
 
 def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
@@ -29,8 +29,6 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
             webcam.configure(camera)
         cv2.namedWindow('Hand Beat', cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
         cv2.resizeWindow('Hand Beat', DISPLAY_WIDTH, DISPLAY_HEIGHT)
-        if camera is not None:
-            webcam.show_settings()
         play(chart['notes'], audio, camera, audio_offset_ms / 1000)
     except (OSError, ValueError, KeyError, RuntimeError, cv2.error, pygame.error) as exc:
         print(f'Hand Beat error: {exc}', file=sys.stderr)
@@ -38,6 +36,7 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
     finally:
         if camera is not None:
             camera.release()
+            webcam.close()
         if audio is not None:
             audio.close()
         pygame.quit()
@@ -46,7 +45,7 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
 
 
 def play(notes, audio, camera, audio_offset):
-    game, detector = GameManager(notes), GestureDetector()
+    game, detector = GameManager(notes), FistDetector()
     state, start, previous = 'ready', 0.0, time.monotonic()
     effects = PadEffects()
     while True:
@@ -54,16 +53,16 @@ def play(notes, audio, camera, audio_offset):
         fps = 1 / max(stamp - previous, 1e-6)
         previous = stamp
         if camera is None:
-            frame, point = np.zeros((480, 640, 3), dtype=np.uint8), None
+            frame, hands = np.zeros((480, 640, 3), dtype=np.uint8), []
         else:
-            frame, point = webcam.read(camera)
+            frame, hands = webcam.read(camera)
 
         controls = keyboard_input.poll()
         if controls.quit_requested:
             break
         if controls.reset:
             audio.stop()
-            game, detector = GameManager(notes), GestureDetector()
+            game, detector = GameManager(notes), FistDetector()
             effects.clear()
             state = 'ready'
         if controls.begin and state == 'ready':
@@ -75,19 +74,17 @@ def play(notes, audio, camera, audio_offset):
             state = 'playing'
 
         now = stamp - start - audio_offset
+        point = hands[0]['center'] if hands else None
+        hand_hits, hand_holds = detector.update(hands)
         held_lanes = set()
         if state == 'playing':
             down = pygame.key.get_pressed()
             held_lanes = {i for i, key in enumerate(keyboard_input.LANE_KEYS) if down[key]}
-            held = None
-            if camera is not None and point is not None and HOLD_TOP <= point[1] < 480:
-                held = min(3, point[0] // 160)
-            lane = detector.update(point, stamp, game.active is not None)
-            for hit_lane in controls.pressed + ([] if lane is None else [lane]):
+            for hit_lane in dict.fromkeys(controls.pressed + hand_hits):
                 effects.trigger(hit_lane, stamp)
                 game.hit(hit_lane, now)
-            if game.active is not None and game.active['lane'] in held_lanes:
-                held = game.active['lane']
+            active_lane = game.active['lane'] if game.active is not None else None
+            held = active_lane if active_lane in held_lanes | hand_holds else None
             game.update(now, held)
             if game.active is not None and held == game.active['lane']:
                 held_lanes.add(held)

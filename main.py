@@ -1,4 +1,4 @@
-"""Run with --keyboard to develop without a webcam."""
+"""Run Hand Beat with MediaPipe hand tracking or keyboard input."""
 import argparse
 from pathlib import Path
 
@@ -7,8 +7,8 @@ ROOT = Path(__file__).resolve().parent
 
 def main():
     parser = argparse.ArgumentParser(description='Hand Beat prototype')
-    parser.add_argument('--keyboard', action='store_true')
-    parser.add_argument('--camera', type=int, default=0)
+    parser.add_argument('--keyboard', action='store_true', help='Use keyboard simulation instead of webcam')
+    parser.add_argument('--camera', type=int, default=0, help='Webcam device index (default: 0)')
     parser.add_argument('--chart', type=Path, default=ROOT / 'charts/test_music.json')
     parser.add_argument('--audio-offset-ms', type=float, default=0,
                         help='Positive values delay the chart clock relative to audio play()')

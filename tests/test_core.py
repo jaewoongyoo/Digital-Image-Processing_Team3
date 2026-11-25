@@ -1,5 +1,5 @@
 import unittest
-from gesture.gesture_detector import GestureDetector
+from gesture.gesture_detector import FistDetector, GestureDetector
 from gesture.judgement import judge
 from game.game_manager import GameManager
 
@@ -17,6 +17,16 @@ class CoreTests(unittest.TestCase):
         self.assertIsNone(detector.update((80, 460), 0.2))
         detector.update(None, 0.3)
         self.assertIsNone(detector.update((80, 450), 0.4))
+
+    def test_fist_hits_once_until_reopened(self):
+        detector = FistDetector()
+        fist = dict(label='Left', center=(240, 450), shape='FIST')
+        open_hand = dict(fist, shape='OPEN')
+        self.assertEqual(detector.update([open_hand]), ([], set()))
+        self.assertEqual(detector.update([fist]), ([1], {1}))
+        self.assertEqual(detector.update([fist]), ([], {1}))
+        self.assertEqual(detector.update([open_hand]), ([], set()))
+        self.assertEqual(detector.update([fist]), ([1], {1}))
 
     def test_hold_and_single_judgement(self):
         game = GameManager([dict(id=1, type='hold', lane=1, time=1., duration=1.)])

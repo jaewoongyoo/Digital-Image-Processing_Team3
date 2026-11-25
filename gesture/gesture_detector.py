@@ -27,3 +27,28 @@ class GestureDetector:
                 event = lane
         self.previous = (x, y, timestamp)
         return event
+
+
+FIST_ZONE_TOP = 350
+
+
+class FistDetector:
+    def __init__(self):
+        self.previous_shapes = {}
+
+    def update(self, hands):
+        hit_lanes = []
+        held_lanes = set()
+        current_shapes = {}
+        for hand in hands:
+            label, shape = hand['label'], hand['shape']
+            current_shapes[label] = shape
+            x, y = hand['center']
+            if shape != 'FIST' or not FIST_ZONE_TOP <= y < 480:
+                continue
+            lane = min(3, max(0, x // 160))
+            held_lanes.add(lane)
+            if self.previous_shapes.get(label, 'OPEN') == 'OPEN' and lane not in hit_lanes:
+                hit_lanes.append(lane)
+        self.previous_shapes = current_shapes
+        return hit_lanes, held_lanes
