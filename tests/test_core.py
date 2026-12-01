@@ -101,6 +101,20 @@ class CoreTests(unittest.TestCase):
         self.assertIsNone(game.active)
         self.assertEqual(game.counts['MISS'], 1)
 
+    def test_tap_during_hold_requires_the_free_hand_or_a_second_lane_key(self):
+        notes = [dict(id=1, type='hold', lane=1, time=1., duration=1.),
+                 dict(id=2, type='tap', lane=2, time=1.1)]
+        for holding_hand, hitting_hand in (('Left', 'Right'), ('Right', 'Left'), (None, None)):
+            with self.subTest(holding_hand=holding_hand):
+                game = GameManager(notes)
+                self.assertTrue(game.hit(1, 1., kind='hold', hand=holding_hand))
+                game.update(1.1, 1)
+                if holding_hand is not None:
+                    self.assertFalse(game.hit(2, 1.1, kind='tap', hand=holding_hand))
+                self.assertTrue(game.hit(2, 1.1, kind='tap', hand=hitting_hand))
+                self.assertEqual(game.score, 300)
+                self.assertEqual(game.active['hand'], holding_hand)
+
     def test_chord_chart_requires_two_distinct_valid_lanes(self):
         with TemporaryDirectory() as directory:
             chart_path = Path(directory) / 'chart.json'
@@ -129,6 +143,37 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(game.score, 600)
         self.assertEqual(game.combo, 1)
         self.assertEqual(game.success['chord'], 1)
+
+    def test_chart_allows_taps_in_other_lanes_while_holding(self):
+        hold = dict(id=1, type='hold', lane=0, time=1., duration=2.)
+        start_tap = dict(id=2, type='tap', lane=1, time=1.)
+        later_tap = dict(id=3, type='tap', lane=2, time=2.)
+        end_tap = dict(id=4, type='tap', lane=3, time=3.)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'chart.json'
+            path.write_text(json.dumps({
+                'audio': 'test.wav', 'notes': [later_tap, start_tap, hold, end_tap]
+            }), encoding='utf-8')
+            self.assertEqual([note['id'] for note in load_chart(path)['notes']], [1, 2, 3, 4])
+
+    def test_chart_rejects_unsupported_note_overlaps(self):
+        hold = dict(id=1, type='hold', lane=0, time=1., duration=2.)
+        chord = dict(id=2, type='chord', lanes=[1, 2], time=1.)
+        tap = dict(id=2, type='tap', lane=1, time=1.)
+        examples = {
+            'same-lane tap': [hold, dict(tap, lane=0, time=2.)],
+            'overlapping holds': [hold, dict(tap, type='hold', time=2., duration=2.)],
+            'chord shares hold start': [chord, hold],
+            'chord during hold': [hold, dict(chord, time=2.)],
+            'simultaneous taps': [tap, dict(tap, id=3, lane=2)],
+        }
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'chart.json'
+            for example, notes in examples.items():
+                with self.subTest(example=example):
+                    path.write_text(json.dumps({'audio': 'test.wav', 'notes': notes}), encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, 'overlapping notes'):
+                        load_chart(path)
 
     def test_chord_timing_outside_pair_window_misses(self):
         game = GameManager([dict(id=1, type='chord', lanes=[0, 3], time=1.)])
