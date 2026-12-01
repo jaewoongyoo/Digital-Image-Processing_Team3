@@ -10,14 +10,27 @@ def main():
     parser.add_argument('--keyboard', action='store_true', help='Use keyboard simulation instead of webcam')
     parser.add_argument('--camera', type=int, default=0, help='Webcam device index (default: 0)')
     parser.add_argument('--chart', type=Path, default=ROOT / 'charts/test_music.json')
-    parser.add_argument('--audio-offset-ms', type=float, default=0,
-                        help='Positive values delay the chart clock relative to audio play()')
+    parser.add_argument('--audio-offset-ms', type=float,
+                        help='Override saved calibration. Positive values delay the chart clock '
+                             'relative to audio play()')
+    parser.add_argument('--calibrate', action='store_true',
+                        help='Tap along to the demo and save a sync offset')
     args = parser.parse_args()
 
+    demo_path = ROOT / 'assets/demo.wav'
+    profile = ROOT / '.sync-calibration.json'
+    if args.calibrate:
+        from interface.calibration import run_calibration
+
+        return run_calibration(demo_path, profile)
+
+    from game.sync_offset import load_offset
     from game.session import run
 
-    return run(args.chart, args.keyboard, args.camera, args.audio_offset_ms,
-               ROOT / 'assets/demo.wav')
+    offset = args.audio_offset_ms
+    if offset is None:
+        offset = load_offset(profile)
+    return run(args.chart, args.keyboard, args.camera, offset, demo_path)
 
 
 if __name__ == '__main__':
