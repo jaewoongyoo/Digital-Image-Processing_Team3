@@ -6,9 +6,11 @@ from pathlib import Path
 def load_chart(path):
     path = Path(path).resolve()
     data = json.loads(path.read_text(encoding="utf-8"))
-    notes = sorted(data["notes"], key=lambda n: n["time"])
+    # At a shared start time, establish the HOLD before validating the TAP.
+    notes = sorted(data["notes"], key=lambda n: (n["time"], n.get("type") != "hold"))
     ids = set()
-    occupied_until = -1.0
+    last_tap_or_chord_time = -1.0
+    hold_lane, hold_until = None, -1.0
     for note in notes:
         if note["id"] in ids:
             raise ValueError("Duplicate note ID")
@@ -21,14 +23,20 @@ def load_chart(path):
             type(lane) is not int or lane not in range(4) for lane in lanes
         ):
             raise ValueError("Invalid note type or lane")
-        if not math.isfinite(note["time"]) or note["time"] < 0:
+        start = note["time"]
+        if not math.isfinite(start) or start < 0:
             raise ValueError("Invalid note time")
-        if note["time"] <= occupied_until:
+        if start <= last_tap_or_chord_time or (
+            start <= hold_until and (kind != "tap" or lanes[0] == hold_lane)
+        ):
             raise ValueError("Chart contains overlapping notes")
         duration = note.get("duration", 0)
         if kind == "hold" and (not math.isfinite(duration) or duration <= 0):
             raise ValueError("HOLD requires positive duration")
-        occupied_until = note["time"] + (duration if kind == "hold" else 0)
+        if kind == "hold":
+            hold_lane, hold_until = lanes[0], start + duration
+        else:
+            last_tap_or_chord_time = start
         note["state"] = "pending"
     data["notes"] = notes
     audio = Path(data["audio"])
