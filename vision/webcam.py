@@ -1,4 +1,6 @@
 """Capture webcam frames with MediaPipe hand tracking."""
+from math import dist
+
 import cv2
 
 
@@ -15,12 +17,14 @@ class HandShapeTracker:
         )
         self.mp_draw = mp.solutions.drawing_utils
 
-    def get_hand_state(self, hand_landmarks):
-        tips = [8, 12, 16, 20]
-        mcps = [5, 9, 13, 17]
+    @staticmethod
+    def get_hand_state(hand_landmarks):
+        points = [(point.x, point.y, point.z) for point in hand_landmarks.landmark]
         folded_count = 0
-        for tip, mcp in zip(tips, mcps):
-            if hand_landmarks.landmark[tip].y > hand_landmarks.landmark[mcp].y:
+        for mcp, pip, tip in ((5, 6, 8), (9, 10, 12), (13, 14, 16), (17, 18, 20)):
+            base, middle, end = points[mcp], points[pip], points[tip]
+            # A folded fingertip returns toward the base regardless of hand orientation.
+            if dist(base, end) < 1.2 * dist(base, middle):
                 folded_count += 1
         return "FIST" if folded_count >= 3 else "OPEN"
 
@@ -31,18 +35,21 @@ class HandShapeTracker:
 
         hands_data = []
         if results.multi_hand_landmarks and results.multi_handedness:
-            for hand_landmarks, handedness in zip(results.multi_hand_landmarks, results.multi_handedness):
+            poses = results.multi_hand_world_landmarks or results.multi_hand_landmarks
+            for hand_landmarks, handedness, pose in zip(
+                results.multi_hand_landmarks, results.multi_handedness, poses
+            ):
                 self.mp_draw.draw_landmarks(frame, hand_landmarks, self.mp_hands.HAND_CONNECTIONS)
 
                 hand_label = handedness.classification[0].label
                 h, w, _ = frame.shape
-                cx = int(hand_landmarks.landmark[9].x * w)
-                cy = int(hand_landmarks.landmark[9].y * h)
+                palm = hand_landmarks.landmark[9]  # Middle-finger MCP
+                cx, cy = int(palm.x * w), int(palm.y * h)
 
                 hands_data.append({
                     "label": hand_label,
                     "center": (cx, cy),
-                    "shape": self.get_hand_state(hand_landmarks)
+                    "shape": self.get_hand_state(pose)
                 })
         return frame, hands_data
 
@@ -52,8 +59,6 @@ tracker = None
 
 def configure(camera):
     global tracker
-    camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
     if not camera.isOpened():
         raise RuntimeError('Cannot open webcam. Try --keyboard or --camera 1.')
 
@@ -70,6 +75,6 @@ def close():
 
 def read(camera):
     ok, frame = camera.read()
-    if not ok:
-        raise RuntimeError('Webcam disconnected or frame unavailable.')
+    if not ok or frame is None:
+        return None, []
     return tracker.process(frame)
