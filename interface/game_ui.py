@@ -151,7 +151,10 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
             if not holding and -20 <= y <= 480:
                 draw_note(frame, x, y, kind)
         frame[:120] = hud
-        text(frame, f'{now:.1f}s   {game.feedback}', 115)
+        feedback = game.feedback
+        if game.active is not None and feedback != 'HOLDING':
+            feedback = f'{feedback}   |   HOLDING'
+        text(frame, f'{now:.1f}s   {feedback}', 115)
     active_lane = game.active['lane'] if game.active is not None else None
     strengths = effects.strengths(time.monotonic() if timestamp is None else timestamp, held_lanes) if effects else None
     draw_receptors(frame, active_lane, strengths)
