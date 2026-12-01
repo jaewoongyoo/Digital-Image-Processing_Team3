@@ -37,13 +37,18 @@ class GameManager:
 
     def hit(self, lane, now, *, kind=None, hand=None):
         if self.active is not None:
-            return False
+            holding_hand = self.active["hand"]
+            allowed_hands = {None} if holding_hand is None else {"Left", "Right"} - {holding_hand}
+            if lane == self.active["lane"] or hand not in allowed_hands:
+                return False
         candidates = []
         for note in self.notes:
             error = abs(note["time"] - now)
             if note["state"] != "pending" or error > 0.2 + 1e-9:
                 continue
             note_type = note["type"]
+            if self.active is not None and note_type != "tap":
+                continue
             if note_type == "chord":
                 if lane not in note["lanes"] or kind not in (None, "tap"):
                     continue
