@@ -1,7 +1,18 @@
+from math import ceil
+import time
+
 import cv2
 import numpy as np
-import time
-from settings import HIT_Y, RESET_Y
+
+from gesture.gesture_detector import hand_lane
+from settings import FIST_ZONE_TOP, HIT_Y, RESET_Y
+
+
+NOTE_COLORS = {
+    'tap': ((205, 220, 222), (220, 230, 65), (245, 245, 155)),
+    'hold': ((45, 205, 95), (25, 205, 85), (110, 255, 185)),
+    'chord': ((245, 155, 235), (215, 100, 210), (255, 200, 245)),
+}
 
 
 def rounded_rect(frame, left, top, right, bottom, radius, color):
@@ -13,12 +24,10 @@ def rounded_rect(frame, left, top, right, bottom, radius, color):
             cv2.circle(frame, (x, y), radius, color, -1, cv2.LINE_AA)
 
 
-def draw_note(frame, x, y, is_hold=False):
+def draw_note(frame, x, y, kind='tap'):
     """Draw a compact, illuminated version of the silver-rimmed receptor."""
     left, right = x - 58, x + 58
-    rim = (45, 205, 95) if is_hold else (205, 220, 222)
-    surface = (25, 205, 85) if is_hold else (220, 230, 65)
-    highlight = (110, 255, 185) if is_hold else (245, 245, 155)
+    rim, surface, highlight = NOTE_COLORS[kind]
     rounded_rect(frame, left - 2, y - 8, right + 2, y + 15, 10, (12, 13, 16))
     rounded_rect(frame, left, y - 11, right, y + 11, 10, (105, 110, 114))
     rounded_rect(frame, left + 2, y - 10, right - 2, y + 8, 8, rim)
@@ -106,43 +115,82 @@ def text(frame, label, y, scale=0.65):
     cv2.putText(frame, label, (15, y), cv2.FONT_HERSHEY_SIMPLEX, scale, (255, 255, 255), 2)
 
 
-def draw(frame, game, now, state, point, fps, effects=None, held_lanes=(), timestamp=None):
+def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), timestamp=None,
+         *, camera_status=None):
     frame = (frame * 0.35).astype('uint8')
     for x in (160, 320, 480):
         cv2.line(frame, (x, 90), (x, 480), (95, 95, 95), 1)
-    cv2.line(frame, (0, RESET_Y), (640, RESET_Y), (100, 100, 100), 1)
+    if camera_status == 'live' and state != 'result':
+        cv2.line(frame, (0, RESET_Y), (639, RESET_Y), (105, 110, 120), 1)
+        text(frame, 'Raise palm above this line', RESET_Y - 9, 0.45)
+        cv2.line(frame, (0, FIST_ZONE_TOP), (639, FIST_ZONE_TOP), (155, 165, 175), 1)
+        cv2.putText(frame, 'HOLD zone', (527, FIST_ZONE_TOP + 16),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (210, 210, 210), 1, cv2.LINE_AA)
     if state == 'playing':
+        hud = frame[:120].copy()
         for note in game.notes:
             if note['state'] not in ('pending', 'holding'):
                 continue
-            x = note['lane'] * 160 + 80
             y = int(HIT_Y - 180 * (note['time'] - now))
+            kind = note['type']
+            if kind == 'chord':
+                if -20 <= y <= 480:
+                    first, second = (lane * 160 + 80 for lane in note['lanes'])
+                    cv2.line(frame, (first, y), (second, y), NOTE_COLORS['chord'][0], 3, cv2.LINE_AA)
+                    draw_note(frame, first, y, kind)
+                    draw_note(frame, second, y, kind)
+                continue
+            x = note['lane'] * 160 + 80
             holding = note['state'] == 'holding'
             if holding:
                 # The receptor consumes the head while the remaining tail approaches it.
                 y = HIT_Y
-            if note['type'] == 'hold':
+            if kind == 'hold':
                 end_y = int(HIT_Y - 180 * (note['time'] + note['duration'] - now))
                 draw_hold_tail(frame, x, end_y, y)
             if not holding and -20 <= y <= 480:
-                draw_note(frame, x, y, is_hold=note['type'] == 'hold')
+                draw_note(frame, x, y, kind)
+        frame[:120] = hud
         text(frame, f'{now:.1f}s   {game.feedback}', 115)
     active_lane = game.active['lane'] if game.active is not None else None
     strengths = effects.strengths(time.monotonic() if timestamp is None else timestamp, held_lanes) if effects else None
     draw_receptors(frame, active_lane, strengths)
-    if point is not None:
-        cv2.circle(frame, point, 12, (0, 255, 0), 3)
+    for hand in hands:
+        x, y = hand['center']
+        lane = hand_lane((x, y))
+        closed = hand['shape'] == 'FIST'
+        color = (140, 245, 120) if lane is not None and closed else (215, 215, 215)
+        cv2.circle(frame, (x, y), 10, color, 2, cv2.LINE_AA)
+        label = f"{hand['label']} {hand['shape']}"
+        if lane is not None:
+            label += f' / Lane {lane + 1}'
+        origin = (min(max(5, x + 14), 480), min(max(18, y - 8), 475))
+        cv2.putText(frame, label, origin, cv2.FONT_HERSHEY_SIMPLEX, 0.43,
+                    (15, 15, 15), 3, cv2.LINE_AA)
+        cv2.putText(frame, label, origin,
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.43, color, 1, cv2.LINE_AA)
     text(frame, f'HAND BEAT   Score {game.score}   Combo {game.combo}', 30)
     text(frame, f'{fps:.0f} FPS | D F J K | ESC quit | R reset', 60, 0.5)
+    if camera_status == 'unavailable':
+        text(frame, 'Camera unavailable | Keyboard input active', 85, 0.5)
     if state == 'ready':
-        text(frame, 'SPACE: start | Green marker: raise then strike', 170, 0.55)
+        text(frame, 'SPACE: start', 170)
+        if camera_status == 'live':
+            text(frame, 'HIT: Swing an open palm down through the pad.', 202, 0.5)
+            text(frame, 'HOLD: Close your fist and keep that hand in the lane.', 228, 0.5)
+            if 'chord' in game.success:
+                text(frame, 'CHORD: Strike the two linked pads with both hands.', 254, 0.5)
+        else:
+            text(frame, 'D F J K: hit  |  Keep the key down for HOLD.', 202, 0.5)
+            if 'chord' in game.success:
+                text(frame, 'CHORD: Press both linked lane keys together.', 228, 0.5)
     elif state == 'countdown':
-        text(frame, f'Starting in {max(1, int(-now) + 1)}', 170)
+        text(frame, f'Starting in {max(1, ceil(-now))}', 170)
     elif state == 'result':
         text(frame, f'RESULT   Max combo: {game.max_combo}', 150)
         text(frame, '  '.join(f'{k}: {v}' for k, v in game.counts.items()), 190, 0.5)
-        for index, kind in enumerate(('tap', 'hold')):
+        for index, (kind, success) in enumerate(game.success.items()):
             total = sum(n['type'] == kind for n in game.notes)
-            text(frame, f'{kind.upper()}: {game.success[kind]}/{total}', 230 + 35 * index)
-        text(frame, 'R: restart', 310)
+            text(frame, f'{kind.upper()}: {success}/{total}', 230 + 35 * index)
+        text(frame, 'R: restart', 240 + 35 * len(game.success))
     return frame
