@@ -85,6 +85,32 @@ class SessionTests(unittest.TestCase):
         lit = show.call_args_list[-1].args[1][HIT_Y - 4, 400]
         self.assertGreater(int(lit[0]), int(unlit[0]))
 
+    def test_opposite_palm_strike_scores_during_camera_hold(self):
+        notes = [dict(id=1, type='hold', lane=1, time=0., duration=0.3),
+                 dict(id=2, type='tap', lane=2, time=0.2)]
+        game = GameManager(notes)
+        left = dict(label='Left', center=(240, 460), shape='FIST')
+        right = dict(label='Right', center=(400, 310), shape='OPEN')
+        right_down = dict(right, center=(400, 460))
+        frames = [[dict(left, shape='OPEN'), right], [left, right], [left, right],
+                  [left, right_down], [left, right_down], []]
+        image = np.zeros((480, 640, 3), dtype=np.uint8)
+        controls = [KeyboardInput(begin=True)] + [KeyboardInput()] * 4
+        controls.append(KeyboardInput(quit_requested=True))
+        with patch('game.session.GameManager', return_value=game), \
+             patch('game.session.time.monotonic', side_effect=[0, 0, 3, 3, 3.1, 3.2, 3.31]), \
+             patch('game.session.keyboard_input.poll', side_effect=controls), \
+             patch('game.session.pygame.key.get_pressed', return_value=dict.fromkeys(LANE_KEYS, False)), \
+             patch('game.session.webcam.read', side_effect=[(image, hands) for hands in frames]), \
+             patch('game.session.cv2.imshow') as show:
+            play(notes, Mock(), object(), 0)
+        self.assertEqual(game.success, {'tap': 1, 'hold': 1})
+        self.assertEqual(game.score, 900)
+        before_hit = show.call_args_list[2].args[1]
+        during_hold = show.call_args_list[3].args[1]
+        self.assertGreater(int(during_hold[HIT_Y - 4, 400, 0]), int(before_hit[HIT_Y - 4, 400, 0]))
+        self.assertEqual(int(during_hold[HIT_Y - 4, 240, 0]), int(before_hit[HIT_Y - 4, 240, 0]))
+
     def test_camera_hold_cannot_be_transferred_between_hands(self):
         notes = [dict(id=1, type='hold', lane=1, time=0., duration=0.3)]
         game = GameManager(notes)
