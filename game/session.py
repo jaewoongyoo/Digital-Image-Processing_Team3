@@ -161,7 +161,7 @@ def play(notes, audio, camera, audio_offset, webcam=None):
             None,
             fps,
             effects=effects,
-            held_manes=held if state == 'playing' else set(),
+            held_lanes=held if state == 'playing' else set(),
             timestamp=stamp
         )
 
