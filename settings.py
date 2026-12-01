@@ -5,3 +5,6 @@ DISPLAY_HEIGHT = 720
 HIT_Y = 425
 RESET_Y = 345
 HOLD_TOP = 405
+FIST_ZONE_TOP = 350
+PALM_HIT_SPEED = 240  # 8 pixels per frame at 30 FPS
+CHORD_WINDOW = 0.10  # Max time between the two strikes, in seconds
