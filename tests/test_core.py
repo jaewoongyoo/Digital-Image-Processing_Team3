@@ -1,7 +1,14 @@
+import json
 import unittest
-from gesture.gesture_detector import FistDetector, GestureDetector
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+
+from gesture.gesture_detector import GestureDetector, HandMotionDetector
 from gesture.judgement import judge
 from game.game_manager import GameManager
+from game.note_manager import load_chart
+from vision.webcam import HandShapeTracker
 
 
 class CoreTests(unittest.TestCase):
@@ -18,15 +25,52 @@ class CoreTests(unittest.TestCase):
         detector.update(None, 0.3)
         self.assertIsNone(detector.update((80, 450), 0.4))
 
-    def test_fist_hits_once_until_reopened(self):
-        detector = FistDetector()
+    def test_fist_starts_hold_once_until_reopened(self):
+        detector = HandMotionDetector()
         fist = dict(label='Left', center=(240, 450), shape='FIST')
         open_hand = dict(fist, shape='OPEN')
-        self.assertEqual(detector.update([open_hand]), ([], set()))
-        self.assertEqual(detector.update([fist]), ([1], {1}))
-        self.assertEqual(detector.update([fist]), ([], {1}))
-        self.assertEqual(detector.update([open_hand]), ([], set()))
-        self.assertEqual(detector.update([fist]), ([1], {1}))
+        self.assertEqual(detector.update([open_hand], 0.0), ([], {}))
+        self.assertEqual(detector.update([fist], 0.1), ([('hold', 1, 'Left')], {'Left': 1}))
+        self.assertEqual(detector.update([fist], 0.2), ([], {'Left': 1}))
+        self.assertEqual(detector.update([], 0.3), ([], {}))
+        self.assertEqual(detector.update([fist], 0.4), ([], {'Left': 1}))
+        self.assertEqual(detector.update([open_hand], 0.5), ([], {}))
+        self.assertEqual(detector.update([fist], 0.6), ([('hold', 1, 'Left')], {'Left': 1}))
+
+    def test_palm_strikes_use_each_hands_speed_and_position(self):
+        detector = HandMotionDetector()
+        left = dict(label='Left', center=(80, 300), shape='OPEN')
+        right = dict(label='Right', center=(560, 300), shape='OPEN')
+        detector.update([left, right], 0.0)
+        self.assertEqual(detector.update([dict(left, center=(80, 440)),
+                                          dict(right, center=(560, 415))], 0.1),
+                         ([('tap', 0, 'Left')], {}))
+        self.assertEqual(detector.update([dict(right, center=(560, 430))], 0.2), ([], {}))
+        detector.update([right], 0.3)
+        self.assertEqual(detector.update([dict(right, center=(560, 440))], 0.4),
+                         ([('tap', 3, 'Right')], {}))
+
+    def test_webcam_gestures_only_match_their_note_types(self):
+        game = GameManager([dict(id=1, type='tap', lane=1, time=1.),
+                            dict(id=2, type='hold', lane=1, time=2., duration=1.)])
+        self.assertFalse(game.hit(1, 1., kind='hold', hand='Left'))
+        self.assertTrue(game.hit(1, 1., kind='tap', hand='Right'))
+        self.assertEqual(game.score, 300)
+        self.assertEqual(game.notes[0]['hand'], 'Right')
+        self.assertFalse(game.hit(1, 2., kind='tap', hand='Right'))
+        self.assertTrue(game.hit(1, 2., kind='hold', hand='Left'))
+        self.assertEqual(game.active['hand'], 'Left')
+        self.assertEqual(game.score, 300)
+
+    def test_hand_shape_uses_joint_distances_instead_of_screen_direction(self):
+        for direction in (-1, 1):
+            for tip_distance, expected in ((3, 'OPEN'), (0.5, 'FIST')):
+                with self.subTest(direction=direction, expected=expected):
+                    points = [SimpleNamespace(x=0, y=0, z=0) for _ in range(21)]
+                    for pip, tip in ((6, 8), (10, 12), (14, 16), (18, 20)):
+                        points[pip].y = direction
+                        points[tip].y = tip_distance * direction
+                    self.assertEqual(HandShapeTracker.get_hand_state(SimpleNamespace(landmark=points)), expected)
 
     def test_hold_and_single_judgement(self):
         game = GameManager([dict(id=1, type='hold', lane=1, time=1., duration=1.)])
@@ -47,6 +91,60 @@ class CoreTests(unittest.TestCase):
         game.update(3.21, None)
         self.assertEqual(game.counts['MISS'], 2)
         self.assertEqual(game.combo, 0)
+
+    def test_releasing_fist_before_the_end_misses_within_tracking_grace(self):
+        game = GameManager([dict(id=1, type='hold', lane=1, time=1., duration=1.)])
+        game.hit(1, 1., kind='hold', hand='Left')
+        game.update(1.05, None)
+        self.assertIsNotNone(game.active)
+        game.update(1.1, None, hold_released=True)
+        self.assertIsNone(game.active)
+        self.assertEqual(game.counts['MISS'], 1)
+
+    def test_chord_chart_requires_two_distinct_valid_lanes(self):
+        with TemporaryDirectory() as directory:
+            chart_path = Path(directory) / 'chart.json'
+            for lanes in ([0, 3], [1, 1], [0, 4], [0], [0, 1, 2], [True, 2]):
+                with self.subTest(lanes=lanes):
+                    chart_path.write_text(json.dumps({
+                        'audio': 'test.wav',
+                        'notes': [dict(id=1, type='chord', lanes=lanes, time=1.)]
+                    }), encoding='utf-8')
+                    if lanes == [0, 3]:
+                        self.assertEqual(load_chart(chart_path)['notes'][0]['lanes'], lanes)
+                    else:
+                        with self.assertRaises(ValueError):
+                            load_chart(chart_path)
+
+    def test_chord_completes_once_with_different_hands_and_lanes(self):
+        game = GameManager([dict(id=1, type='chord', lanes=[0, 3], time=1.)])
+        self.assertFalse(game.hit(3, 0.95, kind='hold', hand='Right'))
+        self.assertTrue(game.hit(3, 0.95, kind='tap', hand='Right'))
+        self.assertEqual(game.score, 0)
+        self.assertFalse(game.hit(0, 0.98, kind='tap', hand='Right'))
+        self.assertFalse(game.hit(3, 0.99, kind='tap', hand='Left'))
+        self.assertFalse(game.hit(0, 1.0))
+        self.assertTrue(game.hit(0, 1.05, kind='tap', hand='Left'))
+        self.assertFalse(game.hit(0, 1.06, kind='tap', hand='Left'))
+        self.assertEqual(game.score, 600)
+        self.assertEqual(game.combo, 1)
+        self.assertEqual(game.success['chord'], 1)
+
+    def test_chord_timing_outside_pair_window_misses(self):
+        game = GameManager([dict(id=1, type='chord', lanes=[0, 3], time=1.)])
+        game.hit(0, 0.92, kind='tap', hand='Left')
+        game.hit(3, 1.04, kind='tap', hand='Right')
+        game.update(1.21, None)
+        self.assertEqual(game.score, 0)
+        self.assertEqual(game.counts['MISS'], 1)
+        self.assertTrue(game.finished)
+
+    def test_keyboard_chord_uses_the_worse_timing_grade(self):
+        game = GameManager([dict(id=1, type='chord', lanes=[1, 2], time=1.)])
+        self.assertTrue(game.hit(1, 0.88))
+        self.assertTrue(game.hit(2, 0.96))
+        self.assertEqual(game.score, 200)
+        self.assertEqual(game.counts['GOOD'], 1)
 
 
 if __name__ == '__main__':
