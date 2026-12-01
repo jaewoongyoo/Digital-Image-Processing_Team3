@@ -1,0 +1,73 @@
+# NEON PULSE UI
+
+Implements the supplied `HandBeat_Final_UI_Design.md` and the visual direction
+of `assets.zip` (primarily `02-holographic.png` and `4.png`). Reference images
+are mood boards: the actual game keeps four parallel lanes and its 4:3 space.
+The ZIP and reference images are not runtime dependencies.
+
+## Implementation
+
+- Logical canvas: 640x480; existing resizable 960x720 window remains unchanged.
+- Lane centers: 80/240/400/560; ready line: 345; hold region: 350..479;
+  judgement line: 425; notes: 180 pixels per song second.
+- Cyan HIT capsules, green HOLD heads with yellow energy tails, purple CHORD
+  diamonds/capsules with a persistent connector and first-hit `1/2` indicator.
+- Dimmed live camera, translucent score/combo HUD, handedness badges, detector
+  readiness rings, keyboard fallback, waiting/countdown/result screens.
+- 300ms pad decay, sustained HOLD illumination, bounded sparks and shockwaves,
+  180ms combo pulse, 450ms judgement text and actual points awarded.
+- Missing HOLD input uses a dashed yellow lane and `TRACKING...`; it does not
+  claim a successful hold. The game still owns release/loss judgement.
+- No ranks, accuracy metric, fictional progress, or new gesture recognition.
+
+`interface/ui_theme.py` owns BGR palette tokens and replaceable gesture help
+(`display_name`, `icon_type`, `help_text`, `keyboard`). UI strings use OpenCV's
+English font so this change introduces no font downloads or dependencies.
+
+`GameManager.judgements` is a bounded queue of completed result events containing
+the actual grade, kind, lanes, and awarded score. It does not change scoring or
+input decisions. HOLD starts and first CHORD hits emit no completed result.
+`pending_chord_ids` exposes partial CHORD status without UI access to private
+state. Hand readiness comes directly from `HandMotionDetector.open_hands`.
+
+`PadEffects` consumes each completed event once. Session reset clears its
+transient state. Note geometry is clipped below the HUD, note heads render above
+the pads, and hand rings remain above the waiting/countdown overlays. Verdicts
+choose a lane away from nearby notes, hold tails, and hand markers; if all lanes
+are occupied they are suppressed while the HUD still shows the actual result.
+
+Latest main behavior takes precedence over the design's older overlap example:
+HOLD with a free-hand HIT remains supported. Existing local `assets/` and
+`charts/` are preserved and are not included in UI commits. In particular, the
+local default chart may not contain the CHORD examples listed in the design.
+
+## Reproduce previews and checks
+
+```powershell
+.venv\Scripts\python.exe -m unittest discover -s tests
+.venv\Scripts\python.exe -m tools.render_ui_preview --output PATH_TO_PREVIEWS
+.venv\Scripts\python.exe main.py --keyboard
+```
+
+The preview command generates nine synthetic QA scenes at both 640x480 and
+960x720, plus a contact sheet. It opens no camera, plays no audio, edits no
+charts, and requires no GUI window. Its gradient background is a test fixture,
+not recorded webcam footage. Use a writable output path outside `assets/` and
+`charts/` to preserve local media.
+
+Validation on 2026-12-01:
+
+- 38 tests pass, including existing gameplay/session tests and new presentation
+  contracts for delayed HOLD/CHORD results, mixed grades, effect expiry/reset,
+  camera state/readiness, and rendering without game/camera mutation.
+- Nine scenes generated at both sizes; the contact sheet and enlarged
+  HOLD/partial-CHORD scenes were visually inspected.
+- Representative synthetic play scene, 100 draws after 10 warmups:
+  original main renderer median 10.53ms / p95 12.20ms; new renderer median
+  4.28ms / p95 5.43ms. This measures CPU rendering only, excluding MediaPipe,
+  audio, real camera capture, GUI display, and input latency.
+- Local media/chart hashes verified against the pre-sync backup.
+
+Actual lighting, webcam tracking, audio sync, display scaling on different
+monitors, and sustained full-session FPS still need an interactive device check.
+Keep optional scene artwork and full-screen effects out until that check.
