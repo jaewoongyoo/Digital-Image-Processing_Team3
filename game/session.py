@@ -13,7 +13,8 @@ from game.game_manager import GameManager
 from game.note_manager import load_chart
 from interface import keyboard_input
 from interface.audio_manager import AudioManager, create_demo
-from interface.game_ui import draw
+from interface.game_ui import draw, PadEffects
+from settings import DISPLAY_WIDTH, DISPLAY_HEIGHT
 
 
 def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
@@ -34,7 +35,8 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
             camera = cv2.VideoCapture(camera_index)
             webcam.configure(camera)
 
-        cv2.namedWindow('Hand Beat')
+        cv2.namedWindow('Hand Beat', cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
+        cv2.resizeWindow('Hand Beat', DISPLAY_WIDTH, DISPLAY_HEIGHT)
 
         if camera is not None:
             webcam.show_settings()
@@ -72,6 +74,7 @@ def play(notes, audio, camera, audio_offset, webcam=None):
     previous = time.monotonic()
 
     prev_shapes = {}
+    effects = PadEffects()
 
     while True:
         if camera is None:
@@ -94,6 +97,7 @@ def play(notes, audio, camera, audio_offset, webcam=None):
             audio.stop()
             game = GameManager(notes, single_hand=False)
             prev_shapes.clear()
+            effects.clear()
             state = 'ready'
 
         if controls.begin and state == 'ready':
@@ -143,6 +147,7 @@ def play(notes, audio, camera, audio_offset, webcam=None):
             game.update(now, held)
 
             for lane in sorted(hits):
+                effects.trigger(lane, stamp)
                 game.hit(lane, now)
 
             if game.finished and not audio.busy():
@@ -154,7 +159,10 @@ def play(notes, audio, camera, audio_offset, webcam=None):
             now,
             state,
             None,
-            fps
+            fps,
+            effects=effects,
+            held_manes=held if state == 'playing' else set(),
+            timestamp=stamp
         )
 
         # Display every detected hand.
