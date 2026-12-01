@@ -40,6 +40,29 @@ python main.py
 
 `py -3.12`에서 런타임을 찾지 못하면 Python 3.12를 먼저 설치해야 합니다. VS Code의 Python 인터프리터는 `.venv312\Scripts\python.exe`로 선택합니다.
 
+### MediaPipe가 존재하는 파일을 찾지 못할 때
+
+Windows에서 가상환경의 전체 경로에 한글 등 비ASCII 문자가 있으면 MediaPipe
+0.10.21이 `hand_landmark_tracking_cpu.binarypb` 파일이 있어도
+`The path does not exist` 오류를 낼 수 있습니다.
+([관련 MediaPipe 이슈](https://github.com/google-ai-edge/mediapipe/issues/4364))
+프로젝트를 옮기거나 패키지 내부를 수정할 필요 없이 **가상환경을 영문 경로에 생성**합니다.
+아래 경로는 Windows 사용자 이름도 영문일 때 사용할 수 있습니다. 사용자 이름에도
+한글이 있다면 전체 경로가 ASCII인 다른 쓰기 가능한 폴더를 지정합니다.
+
+프로젝트 루트에서 실행합니다.
+
+```powershell
+$handBeatEnv = "$env:USERPROFILE\.venvs\handbeat312"
+py -3.12 -m venv $handBeatEnv
+& "$handBeatEnv\Scripts\python.exe" -m pip install -r requirements.txt
+& "$handBeatEnv\Scripts\python.exe" main.py
+```
+
+VS Code에서도 해당 외부 환경의 `Scripts\python.exe`를 인터프리터로 선택합니다.
+기존 프로젝트 내부 `.venv312`를 활성화한 채 `python main.py`를 실행하면
+여전히 이전 환경을 사용하므로, 위처럼 실행 파일의 전체 경로를 지정합니다.
+
 PowerShell에서 가상환경 활성화가 차단되면 현재 터미널에 한해 아래 명령을 실행한 뒤 다시 활성화합니다.
 
 ```powershell
