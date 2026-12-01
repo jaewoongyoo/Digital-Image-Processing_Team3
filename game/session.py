@@ -115,4 +115,6 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False):
             if game.finished and not audio.busy():
                 state = 'result'
         cv2.imshow('Hand Beat', draw(frame, game, now, state, hands, fps,
-                                    effects, held_lanes, stamp, camera_status=camera_status))
+                                    effects, held_lanes, stamp, camera_status=camera_status,
+                                    ready_hands={label for label, gesture in detector.open_hands.items()
+                                                 if gesture.ready}))

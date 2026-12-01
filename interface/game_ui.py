@@ -1,199 +1,369 @@
-from math import ceil
+"""NEON PULSE renderer in the unchanged, mirrored 640x480 game space."""
+from math import ceil, cos, pi, sin
 import time
 
 import cv2
 import numpy as np
 
 from gesture.gesture_detector import hand_lane
+from interface.ui_theme import COLORS as C, GESTURE_HELP, LANE_KEYS, NOTE_SPEED
 from settings import FIST_ZONE_TOP, HIT_Y, RESET_Y
 
-
-NOTE_COLORS = {
-    'tap': ((205, 220, 222), (220, 230, 65), (245, 245, 155)),
-    'hold': ((45, 205, 95), (25, 205, 85), (110, 255, 185)),
-    'chord': ((245, 155, 235), (215, 100, 210), (255, 200, 245)),
-}
+FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
-def rounded_rect(frame, left, top, right, bottom, radius, color):
-    """Filled rounded rectangle for the lane receptors."""
-    cv2.rectangle(frame, (left + radius, top), (right - radius, bottom), color, -1)
-    cv2.rectangle(frame, (left, top + radius), (right, bottom - radius), color, -1)
-    for x in (left + radius, right - radius):
-        for y in (top + radius, bottom - radius):
-            cv2.circle(frame, (x, y), radius, color, -1, cv2.LINE_AA)
+def ink(frame, label, x, y, scale=.4, color=None, thickness=1, centered=False):
+    color = C['text'] if color is None else color
+    if centered:
+        x -= cv2.getTextSize(str(label), FONT, scale, thickness)[0][0] // 2
+    cv2.putText(frame, str(label), (int(x), int(y)), FONT, scale,
+                C['background'], thickness + 2, cv2.LINE_AA)
+    cv2.putText(frame, str(label), (int(x), int(y)), FONT, scale, color, thickness, cv2.LINE_AA)
+
+
+def text(frame, label, y, scale=.65):
+    ink(frame, label, 15, y, scale)
+
+
+def rounded_rect(frame, left, top, right, bottom, radius, color, thickness=-1):
+    radius = max(1, min(radius, (right - left) // 2, (bottom - top) // 2))
+    if thickness < 0:
+        cv2.rectangle(frame, (left + radius, top), (right - radius, bottom), color, -1)
+        cv2.rectangle(frame, (left, top + radius), (right, bottom - radius), color, -1)
+        for x in (left + radius, right - radius):
+            for y in (top + radius, bottom - radius):
+                cv2.circle(frame, (x, y), radius, color, -1, cv2.LINE_AA)
+        return
+    cv2.line(frame, (left + radius, top), (right - radius, top), color, thickness, cv2.LINE_AA)
+    cv2.line(frame, (left + radius, bottom), (right - radius, bottom), color, thickness, cv2.LINE_AA)
+    cv2.line(frame, (left, top + radius), (left, bottom - radius), color, thickness, cv2.LINE_AA)
+    cv2.line(frame, (right, top + radius), (right, bottom - radius), color, thickness, cv2.LINE_AA)
+    for x, y, start in ((left + radius, top + radius, 180),
+                        (right - radius, top + radius, 270),
+                        (right - radius, bottom - radius, 0),
+                        (left + radius, bottom - radius, 90)):
+        cv2.ellipse(frame, (x, y), (radius, radius), 0, start, start + 90,
+                    color, thickness, cv2.LINE_AA)
+
+
+def panel(frame, box, accent=None, opacity=.86):
+    left, top, right, bottom = box
+    roi = frame[top:bottom + 1, left:right + 1]
+    cv2.addWeighted(roi, 1 - opacity, np.full_like(roi, C['panel']), opacity, 0, dst=roi)
+    rounded_rect(frame, left, top, right, bottom, 9, accent or C['lane'], 1)
+    cv2.line(frame, (left + 12, top), (left + 46, top), accent or C['tap'], 2, cv2.LINE_AA)
+
+
+def icon(frame, x, y, kind, color):
+    if kind == 'down':
+        cv2.line(frame, (x, y - 5), (x, y + 4), color, 2, cv2.LINE_AA)
+        cv2.polylines(frame, [np.array([(x - 5, y), (x, y + 5), (x + 5, y)])],
+                      False, color, 2, cv2.LINE_AA)
+    elif kind == 'fist':
+        rounded_rect(frame, x - 6, y - 4, x + 6, y + 5, 3, color, 1)
+        for dx in (-3, 0, 3):
+            cv2.line(frame, (x + dx, y - 5), (x + dx, y - 1), color, 1, cv2.LINE_AA)
+    else:
+        cv2.polylines(frame, [np.array([(x, y - 5), (x + 5, y), (x, y + 5), (x - 5, y)])],
+                      True, color, 1, cv2.LINE_AA)
 
 
 def draw_note(frame, x, y, kind='tap'):
-    """Draw a compact, illuminated version of the silver-rimmed receptor."""
-    left, right = x - 58, x + 58
-    rim, surface, highlight = NOTE_COLORS[kind]
-    rounded_rect(frame, left - 2, y - 8, right + 2, y + 15, 10, (12, 13, 16))
-    rounded_rect(frame, left, y - 11, right, y + 11, 10, (105, 110, 114))
-    rounded_rect(frame, left + 2, y - 10, right - 2, y + 8, 8, rim)
-    rounded_rect(frame, left + 4, y - 9, right - 4, y + 6, 7, (38, 48, 50))
-    rounded_rect(frame, left + 6, y - 8, right - 6, y + 4, 6, surface)
-    rounded_rect(frame, left + 9, y - 7, right - 9, y + 1, 4, highlight)
-    # Dark central inset and bright edge give the cap the reference's depth.
-    cv2.rectangle(frame, (x - 18, y - 8), (x + 18, y - 3), (40, 55, 58), -1)
-    cv2.line(frame, (left + 14, y - 6), (x - 22, y - 6), (255, 255, 225), 1, cv2.LINE_AA)
-    cv2.line(frame, (x + 22, y - 6), (right - 14, y - 6), (255, 255, 225), 1, cv2.LINE_AA)
-    cv2.line(frame, (left + 13, y + 8), (right - 13, y + 8), (210, 220, 220), 1, cv2.LINE_AA)
+    color = C[kind]
+    for height, intensity in ((30, .08), (22, .14), (15, .22)):
+        top, bottom = max(0, y - height), min(frame.shape[0], y - 10)
+        if bottom > top:
+            roi = frame[top:bottom, x - 43:x + 44]
+            cv2.addWeighted(roi, 1 - intensity, np.full_like(roi, color), intensity, 0, dst=roi)
+    for spread, intensity in ((7, .12), (4, .24)):
+        rounded_rect(frame, x - 52 - spread, y - 10 - spread,
+                     x + 52 + spread, y + 10 + spread, 10,
+                     tuple(int(v * intensity) for v in color), 2)
+    rounded_rect(frame, x - 52, y - 10, x + 52, y + 10, 10, C['background'])
+    rounded_rect(frame, x - 52, y - 10, x + 52, y + 10, 10, color, 2)
+    cv2.line(frame, (x - 37, y - 6), (x + 37, y - 6), C['text'], 1, cv2.LINE_AA)
+    icon(frame, x, y + 1, GESTURE_HELP[kind]['icon_type'], color)
 
 
-def draw_hold_tail(frame, x, top, bottom):
-    """Bright yellow sustain ribbon matching the green hold-note head."""
-    bottom = min(bottom, HIT_Y, frame.shape[0] - 1)
-    if bottom <= top or bottom < 0:
+def draw_hold_tail(frame, x, top, bottom, timestamp=0):
+    top, bottom = max(74, top), min(HIT_Y, bottom)
+    if bottom <= top:
         return
-    left, right = max(0, x - 20), min(frame.shape[1], x + 21)
-    visible_top = max(0, top)
-    if left >= right or visible_top >= bottom:
-        return
-    region = frame[visible_top:bottom + 1, left:right]
-    # Opaque gold edges and a lemon-yellow core remain visible over the camera.
-    distance = np.abs(np.arange(left, right, dtype=np.float32) - x) / 20
-    profile = np.clip((1 - distance) * 10, 0, 1)
-    alpha = np.broadcast_to(profile[None, :, None], region.shape[:2] + (1,))
-    edge = np.array((10, 155, 195), dtype=np.float32)
-    core = np.array((70, 255, 255), dtype=np.float32)
-    color = edge + (core - edge) * np.maximum(0, 1 - distance)[None, :, None]
-    region[:] = (region * (1 - alpha) + color * alpha).astype(np.uint8)
-    if 0 <= top < bottom:
-        cv2.ellipse(frame, (x, top), (19, min(5, bottom - top)), 0, 0, 180,
-                    (30, 245, 245), -1, cv2.LINE_AA)
+    roi = frame[top:bottom + 1, x - 17:x + 18]
+    cv2.addWeighted(roi, .45, np.full_like(roi, C['tail']), .55, 0, dst=roi)
+    for dx in (-17, 17):
+        cv2.line(frame, (x + dx, top), (x + dx, bottom), C['tail'], 1, cv2.LINE_AA)
+    cv2.line(frame, (x, top), (x, bottom), C['text'], 1, cv2.LINE_AA)
+    for y in range(top + int(timestamp * 75) % 24, bottom, 24):
+        cv2.line(frame, (x - 10, y), (x + 10, y), C['tail'], 2, cv2.LINE_AA)
 
 
 class PadEffects:
+    """Presentation state observes results without changing game judgement."""
     def __init__(self):
-        self.strikes = [-float('inf')] * 4
+        self.clear()
 
     def trigger(self, lane, timestamp):
         self.strikes[lane] = timestamp
 
     def clear(self):
         self.strikes = [-float('inf')] * 4
+        self.game = None
+        self.last_sequence = 0
+        self.score = self.combo = self.score_delta = 0
+        self.verdict = None
+        self.verdict_at = self.combo_at = -float('inf')
+        self.bursts = []
 
     def strengths(self, timestamp, held_lanes=()):
         return [max(1.0 if lane in held_lanes else 0.0,
-                    max(0.0, 1.0 - (timestamp - strike) / 0.3))
+                    max(0.0, 1.0 - (timestamp - strike) / .3))
                 for lane, strike in enumerate(self.strikes)]
 
+    def observe(self, game, timestamp):
+        if self.game is not game:
+            strikes = self.strikes[:]
+            self.clear()
+            self.strikes = strikes
+            self.game = game
+        events = [event for event in game.judgements if event['sequence'] > self.last_sequence]
+        for event in events:
+            self.verdict, self.verdict_at = event['grade'], timestamp
+            self.score_delta = event['points']
+            kind = 'MISS' if event['grade'] == 'MISS' else event['kind']
+            self.bursts.append((timestamp, event['lanes'], kind, event['grade']))
+            for lane in event['lanes']:
+                if kind == 'MISS':
+                    self.strikes[lane] = -float('inf')
+                else:
+                    self.trigger(lane, timestamp)
+            self.last_sequence = event['sequence']
+        if game.combo > self.combo:
+            self.combo_at = timestamp
+        self.bursts = [event for event in self.bursts if timestamp - event[0] < .32][-24:]
+        self.score, self.combo = game.score, game.combo
 
-def draw_receptors(frame, active_lane, strengths=None):
-    strengths = strengths if strengths is not None else [0.0] * 4
-    glow = np.zeros_like(frame)
-    for lane, strength in enumerate(strengths):
-        if strength <= 0:
-            continue
+
+def draw_receptors(frame, active_lane, strengths=None, *, held_lanes=(), timestamp=0,
+                   effects=None, draw_base=True, draw_bursts=True):
+    strengths = strengths if strengths is not None else [0.] * 4
+    for lane in (range(4) if draw_base else ()):
         x = lane * 160 + 80
-        color = tuple(int(c * strength) for c in (200, 150, 35))
-        cv2.ellipse(glow, (x, HIT_Y), (65, 22), 0, 0, 360, color, -1, cv2.LINE_AA)
-        cv2.rectangle(glow, (x - 48, HIT_Y - 65), (x + 48, HIT_Y),
-                      tuple(int(c * strength) for c in (45, 30, 5)), -1)
-    glow = cv2.GaussianBlur(glow, (0, 0), 9)
-    cv2.add(frame, glow, dst=frame)
-    for lane in range(4):
-        left, right = lane * 160 + 12, (lane + 1) * 160 - 12
-        # Layered dark base, silver rim, and inset cyan playing surface.
-        rounded_rect(frame, left - 3, HIT_Y - 12, right + 3, HIT_Y + 28, 16, (12, 13, 16))
-        rounded_rect(frame, left, HIT_Y - 17, right, HIT_Y + 20, 16, (105, 110, 114))
-        rounded_rect(frame, left + 2, HIT_Y - 16, right - 2, HIT_Y + 15, 14, (185, 193, 196))
-        rounded_rect(frame, left + 4, HIT_Y - 15, right - 4, HIT_Y + 10, 12, (21, 24, 27))
-        rounded_rect(frame, left + 8, HIT_Y - 13, right - 8, HIT_Y + 5, 9, (185, 210, 55))
-        strength = max(strengths[lane], 0.65 if active_lane == lane else 0.0)
-        color = tuple(int(a + (b - a) * strength)
-                      for a, b in zip((36, 39, 42), (245, 235, 130)))
-        rounded_rect(frame, left + 9, HIT_Y - 12, right - 9, HIT_Y + 4, 8, color)
+        holding = lane == active_lane and lane in held_lanes
+        color = C['hold'] if holding else C['tap']
+        if effects and not holding:
+            for start, lanes, kind, grade in reversed(effects.bursts):
+                if lane in lanes and timestamp - start < .3:
+                    color = C[kind]
+                    break
+        strength = strengths[lane]
         if strength > 0:
-            cv2.line(frame, (left + 20, HIT_Y - 8), (right - 20, HIT_Y - 8),
-                     tuple(int(c * strength) for c in (255, 255, 235)), 2, cv2.LINE_AA)
-        cv2.line(frame, (left + 20, HIT_Y + 14), (right - 20, HIT_Y + 14), (220, 225, 225), 1, cv2.LINE_AA)
+            for radius in (22, 27, 32):
+                cv2.ellipse(frame, (x, HIT_Y), (60 + radius // 3, radius), 0, 0, 360,
+                            tuple(int(v * strength * .16) for v in color), 2, cv2.LINE_AA)
+        surface = tuple(int(v * (.09 + .48 * strength)) for v in color)
+        rounded_rect(frame, x - 60, HIT_Y - 18, x + 60, HIT_Y + 18, 17, surface)
+        rounded_rect(frame, x - 60, HIT_Y - 18, x + 60, HIT_Y + 18, 17,
+                     color if strength > .05 else C['lane'], 2)
+        rounded_rect(frame, x - 55, HIT_Y - 13, x + 55, HIT_Y + 13, 12,
+                     tuple(int(v * (.25 + strength * .65)) for v in color), 1)
+        ink(frame, f'{lane + 1:02}', x, HIT_Y + 9, .32,
+            C['text'] if strength > .05 else C['muted'], centered=True)
+    if effects is None or not draw_bursts:
+        return
+    for start, lanes, kind, grade in effects.bursts:
+        age = timestamp - start
+        strength = max(0., 1 - age / .32)
+        color = tuple(int(v * strength) for v in C[kind])
+        if kind == 'chord':
+            cv2.line(frame, (lanes[0] * 160 + 80, HIT_Y),
+                     (lanes[1] * 160 + 80, HIT_Y), color, 1, cv2.LINE_AA)
+        for lane in lanes:
+            x = lane * 160 + 80
+            cv2.ellipse(frame, (x, HIT_Y), (int(38 + age * 80), int(12 + age * 40)),
+                        0, 0, 360, color, 1, cv2.LINE_AA)
+            if kind == 'MISS':
+                continue
+            particles = 6 if grade == 'GOOD' else 10
+            for index in range(particles):
+                angle = pi + index * pi / (particles - 1)
+                distance = 18 + age * (65 + index % 3 * 15)
+                cv2.circle(frame, (int(x + cos(angle) * distance), int(HIT_Y + sin(angle) * distance)),
+                           1, color, -1, cv2.LINE_AA)
 
 
-def text(frame, label, y, scale=0.65):
-    cv2.putText(frame, label, (15, y), cv2.FONT_HERSHEY_SIMPLEX, scale, (255, 255, 255), 2)
+def draw_hands(frame, hands, ready_hands):
+    for hand in hands:
+        x, y = map(int, hand['center'])
+        label, shape = hand['label'], hand['shape']
+        color = C.get(label, C['text'])
+        cv2.circle(frame, (x, y), 11, C['background'], 4, cv2.LINE_AA)
+        if shape == 'FIST':
+            cv2.circle(frame, (x, y), 7, color, -1, cv2.LINE_AA)
+        else:
+            cv2.ellipse(frame, (x, y), (11, 11), 0, 35, 325, color, 2, cv2.LINE_AA)
+        ready = label in ready_hands
+        if ready:
+            cv2.circle(frame, (x, y), 15, C['tap'], 1, cv2.LINE_AA)
+        lane = hand_lane((x, y))
+        badge = f'{label[:1]} {shape}' + (' READY' if ready else '')
+        if lane is not None:
+            badge += f' / {lane + 1:02}'
+        width = cv2.getTextSize(badge, FONT, .32, 1)[0][0]
+        tx = min(max(8, x + 18), 631 - width)
+        ink(frame, badge, tx, min(469, max(92, y - 16)), .32, color)
+
+
+def draw_hud(frame, game, hands, fps, camera_status, effects, stamp):
+    panel(frame, (8, 7, 632, 57), opacity=.78)
+    ink(frame, 'HAND BEAT', 20, 28, .53)
+    online = camera_status == 'live'
+    cv2.circle(frame, (22, 44), 3, C['hold'] if online else C['muted'], -1)
+    ink(frame, 'CAM ONLINE' if online else 'CAM OFF / KEYBOARD', 31, 48, .26, C['muted'])
+    ink(frame, 'COMBO', 320, 20, .27, C['muted'], centered=True)
+    pulse = 1 + .15 * max(0, 1 - (stamp - effects.combo_at) / .18) if effects else 1
+    ink(frame, f'{game.combo:03}', 320, 45, .67 * pulse, C['tap'], centered=True)
+    score_label = f'{game.score:08}'
+    width = cv2.getTextSize(score_label, FONT, .56, 1)[0][0]
+    ink(frame, score_label, 620 - width, 31, .56)
+    if online:
+        found = {h['label']: h['shape'] for h in hands}
+        status = '   '.join(f'{label[0]} {found.get(label, "--")}' for label in ('Left', 'Right'))
+    else:
+        status = 'FOCUS: Keyboard input'
+    width = cv2.getTextSize(status, FONT, .26, 1)[0][0]
+    ink(frame, status, 620 - width, 48, .26, C['muted'])
+    ink(frame, 'R RESET / ESC EXIT', 14, 470, .27, C['muted'])
+    ink(frame, f'{fps:.0f} FPS', 580, 470, .27, C['muted'])
+
+
+def draw_overlay(frame, game, now, state, camera_status):
+    online = camera_status == 'live'
+    if state == 'ready':
+        panel(frame, (28, 97, 612, 318), C['tap'], .89)
+        ink(frame, 'HAND BEAT', 320, 137, 1.03, C['text'], 2, True)
+        ink(frame, 'N E O N   P U L S E', 320, 158, .35, C['tap'], centered=True)
+        for index, kind in enumerate(('tap', 'hold', 'chord')):
+            x = 127 + index * 193
+            data = GESTURE_HELP[kind]
+            icon(frame, x, 190, data['icon_type'], C[kind])
+            ink(frame, data['display_name'], x, 216, .47, C[kind], centered=True)
+            ink(frame, data['help_text'] if online else data['keyboard'], x, 239,
+                .28, C['muted'], centered=True)
+        panel(frame, (218, 260, 422, 290), C['tap'])
+        ink(frame, 'SPACE  /  START', 320, 280, .44, centered=True)
+        ink(frame, 'Keep HOLD; use the other hand for HIT.' if online else
+            'D / F / J / K  -  click Keyboard input to focus',
+            320, 307, .30, C['muted'], centered=True)
+    elif state == 'countdown':
+        radius = 47 + int(((-now) % 1) * 14)
+        cv2.circle(frame, (320, 208), radius, C['lane'], 1, cv2.LINE_AA)
+        ink(frame, str(max(1, ceil(-now))), 320, 230, 2.15, C['text'], 3, True)
+        ink(frame, 'GET READY', 320, 288, .43, C['tap'], centered=True)
+    elif state == 'result':
+        panel(frame, (48, 88, 592, 395), C['chord'], .96)
+        ink(frame, 'PERFORMANCE REPORT', 320, 119, .61, centered=True)
+        ink(frame, 'FINAL SCORE', 194, 151, .30, C['muted'], centered=True)
+        ink(frame, 'MAX COMBO', 445, 151, .30, C['muted'], centered=True)
+        ink(frame, f'{game.score:08}', 194, 183, .82, C['tap'], centered=True)
+        ink(frame, f'{game.max_combo:03}', 445, 183, .82, C['chord'], centered=True)
+        cv2.line(frame, (73, 200), (567, 200), C['lane'], 1)
+        for index, grade in enumerate(('PERFECT', 'GOOD', 'MISS')):
+            y = 230 + index * 33
+            ink(frame, grade, 80, y, .40, C[grade])
+            ink(frame, str(game.counts[grade]), 231, y, .45)
+        for index, kind in enumerate(('tap', 'hold', 'chord')):
+            y = 230 + index * 33
+            total = sum(n['type'] == kind for n in game.notes)
+            ink(frame, 'HIT (TAP)' if kind == 'tap' else kind.upper(), 336, y, .37, C[kind])
+            ink(frame, f'{game.success.get(kind, 0)}/{total}', 510, y, .40)
+        ink(frame, 'R  /  BACK TO READY', 320, 344, .47, centered=True)
+        ink(frame, 'ESC  /  EXIT', 320, 373, .31, C['muted'], centered=True)
 
 
 def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), timestamp=None,
-         *, camera_status=None):
-    frame = (frame * 0.35).astype('uint8')
-    for x in (160, 320, 480):
-        cv2.line(frame, (x, 90), (x, 480), (95, 95, 95), 1)
-    if camera_status == 'live' and state != 'result':
-        cv2.line(frame, (0, RESET_Y), (639, RESET_Y), (105, 110, 120), 1)
-        text(frame, 'Raise palm above this line', RESET_Y - 9, 0.45)
-        cv2.line(frame, (0, FIST_ZONE_TOP), (639, FIST_ZONE_TOP), (155, 165, 175), 1)
-        cv2.putText(frame, 'HOLD zone', (527, FIST_ZONE_TOP + 16),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (210, 210, 210), 1, cv2.LINE_AA)
+         *, camera_status=None, ready_hands=()):
+    stamp = time.monotonic() if timestamp is None else timestamp
+    frame = cv2.resize(frame, (640, 480)) if frame.shape[:2] != (480, 640) else frame
+    frame = cv2.addWeighted(frame, .45, np.full_like(frame, C['background']), .55, 0)
+    hands = hands if camera_status == 'live' else []
+    if effects is not None:
+        effects.observe(game, stamp)
+    for lane in range(4):
+        x = lane * 160
+        if lane % 2 == 0:
+            roi = frame[74:457, x:x + 160]
+            cv2.addWeighted(roi, .9, np.full_like(roi, C['panel']), .1, 0, dst=roi)
+        cv2.line(frame, (x, 74), (x, 457), C['lane'], 1, cv2.LINE_AA)
+        ink(frame, f'{lane + 1:02}', x + 80, 72, .28, C['muted'], centered=True)
+        if camera_status != 'live':
+            ink(frame, LANE_KEYS[lane], x + 80, 453, .28, C['muted'], centered=True)
+    for x in range(0, 640, 16):
+        cv2.line(frame, (x, RESET_Y), (x + 7, RESET_Y), C['muted'], 1)
+    ink(frame, 'READY', 592, RESET_Y - 6, .25, C['muted'])
+    cv2.line(frame, (0, FIST_ZONE_TOP), (639, FIST_ZONE_TOP), C['lane'], 1)
+    active_lane = game.active['lane'] if game.active is not None else None
+    if active_lane is not None:
+        x = active_lane * 160
+        tracking = active_lane not in held_lanes
+        color = C['tail'] if tracking else C['hold']
+        for y in range(FIST_ZONE_TOP, 480, 12 if tracking else 1):
+            cv2.line(frame, (x + 2, y), (x + 2, min(y + 5, 479)), color, 1)
+            cv2.line(frame, (x + 157, y), (x + 157, min(y + 5, 479)), color, 1)
+    strengths = effects.strengths(stamp, held_lanes) if effects else None
+    draw_receptors(frame, active_lane, strengths, held_lanes=held_lanes,
+                   timestamp=stamp, effects=effects, draw_bursts=False)
     if state == 'playing':
-        hud = frame[:120].copy()
+        note_layer = frame.copy()
         for note in game.notes:
             if note['state'] not in ('pending', 'holding'):
                 continue
-            y = int(HIT_Y - 180 * (note['time'] - now))
+            y = int(HIT_Y - NOTE_SPEED * (note['time'] - now))
             kind = note['type']
             if kind == 'chord':
-                if -20 <= y <= 480:
-                    first, second = (lane * 160 + 80 for lane in note['lanes'])
-                    cv2.line(frame, (first, y), (second, y), NOTE_COLORS['chord'][0], 3, cv2.LINE_AA)
-                    draw_note(frame, first, y, kind)
-                    draw_note(frame, second, y, kind)
+                if 64 <= y <= 490:
+                    first, second = [lane * 160 + 80 for lane in note['lanes']]
+                    cv2.line(note_layer, (first, y), (second, y), C['chord'], 4, cv2.LINE_AA)
+                    cv2.line(note_layer, (first, y), (second, y), C['text'], 1, cv2.LINE_AA)
+                    for x in (first, second):
+                        draw_note(note_layer, x, y, kind)
+                    if note['id'] in game.pending_chord_ids:
+                        ink(note_layer, '1/2', (first + second) // 2, y - 8,
+                            .32, C['chord'], centered=True)
                 continue
             x = note['lane'] * 160 + 80
             holding = note['state'] == 'holding'
             if holding:
-                # The receptor consumes the head while the remaining tail approaches it.
                 y = HIT_Y
             if kind == 'hold':
-                end_y = int(HIT_Y - 180 * (note['time'] + note['duration'] - now))
-                draw_hold_tail(frame, x, end_y, y)
-            if not holding and -20 <= y <= 480:
-                draw_note(frame, x, y, kind)
-        frame[:120] = hud
-        feedback = game.feedback
-        if game.active is not None and feedback != 'HOLDING':
-            feedback = f'{feedback}   |   HOLDING'
-        text(frame, f'{now:.1f}s   {feedback}', 115)
-    active_lane = game.active['lane'] if game.active is not None else None
-    strengths = effects.strengths(time.monotonic() if timestamp is None else timestamp, held_lanes) if effects else None
-    draw_receptors(frame, active_lane, strengths)
-    for hand in hands:
-        x, y = hand['center']
-        lane = hand_lane((x, y))
-        closed = hand['shape'] == 'FIST'
-        color = (140, 245, 120) if lane is not None and closed else (215, 215, 215)
-        cv2.circle(frame, (x, y), 10, color, 2, cv2.LINE_AA)
-        label = f"{hand['label']} {hand['shape']}"
-        if lane is not None:
-            label += f' / Lane {lane + 1}'
-        origin = (min(max(5, x + 14), 480), min(max(18, y - 8), 475))
-        cv2.putText(frame, label, origin, cv2.FONT_HERSHEY_SIMPLEX, 0.43,
-                    (15, 15, 15), 3, cv2.LINE_AA)
-        cv2.putText(frame, label, origin,
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.43, color, 1, cv2.LINE_AA)
-    text(frame, f'HAND BEAT   Score {game.score}   Combo {game.combo}', 30)
-    text(frame, f'{fps:.0f} FPS | D F J K | ESC quit | R reset', 60, 0.5)
-    if camera_status == 'unavailable':
-        text(frame, 'Camera unavailable | Keyboard input active', 85, 0.5)
-    if state == 'ready':
-        text(frame, 'SPACE: start', 170)
-        if camera_status == 'live':
-            text(frame, 'HIT: Swing an open palm down through the pad.', 202, 0.5)
-            text(frame, 'HOLD: Close your fist and keep that hand in the lane.', 228, 0.5)
-            if 'chord' in game.success:
-                text(frame, 'CHORD: Strike the two linked pads with both hands.', 254, 0.5)
-        else:
-            text(frame, 'D F J K: hit  |  Keep the key down for HOLD.', 202, 0.5)
-            if 'chord' in game.success:
-                text(frame, 'CHORD: Press both linked lane keys together.', 228, 0.5)
-    elif state == 'countdown':
-        text(frame, f'Starting in {max(1, ceil(-now))}', 170)
-    elif state == 'result':
-        text(frame, f'RESULT   Max combo: {game.max_combo}', 150)
-        text(frame, '  '.join(f'{k}: {v}' for k, v in game.counts.items()), 190, 0.5)
-        for index, (kind, success) in enumerate(game.success.items()):
-            total = sum(n['type'] == kind for n in game.notes)
-            text(frame, f'{kind.upper()}: {success}/{total}', 230 + 35 * index)
-        text(frame, 'R: restart', 240 + 35 * len(game.success))
+                end_y = int(HIT_Y - NOTE_SPEED * (note['time'] + note['duration'] - now))
+                draw_hold_tail(note_layer, x, end_y, y, stamp)
+            if not holding and 64 <= y <= 490:
+                draw_note(note_layer, x, y, kind)
+        frame[74:458] = note_layer[74:458]
+    draw_receptors(frame, active_lane, timestamp=stamp, effects=effects, draw_base=False)
+    if active_lane is not None:
+        tracking = active_lane not in held_lanes
+        ink(frame, 'TRACKING...' if tracking else 'HOLDING', active_lane * 160 + 80, 395,
+            .30, C['tail'] if tracking else C['hold'], centered=True)
+    draw_hud(frame, game, hands, fps, camera_status, effects, stamp)
+    if state == 'playing' and effects and stamp - effects.verdict_at < .45:
+        age = stamp - effects.verdict_at
+        fade = min(1., max(0., (.45 - age) / .15))
+        color = tuple(int(v * fade) for v in C.get(effects.verdict, C['text']))
+        blocked = {int(h['center'][0] // 160) for h in hands if 355 <= h['center'][1] <= 410}
+        blocked.update(lane for n in game.notes
+                       if n['state'] == 'pending' and abs(n['time'] - now - .22) < .18
+                       for lane in (n['lanes'] if n['type'] == 'chord' else [n['lane']]))
+        if active_lane is not None:
+            blocked.add(active_lane)
+        available = [lane for lane in (1, 2, 0, 3) if lane not in blocked]
+        if available:
+            x = available[0] * 160 + 80
+            ink(frame, effects.verdict, x, 382, .43 + .06 * max(0, 1 - age / .1), color, centered=True)
+            if effects.score_delta > 0:
+                ink(frame, f'+{effects.score_delta}', x, 400, .30, color, centered=True)
+    draw_overlay(frame, game, now, state, camera_status)
+    if state != 'result':
+        draw_hands(frame, hands, ready_hands)
     return frame
