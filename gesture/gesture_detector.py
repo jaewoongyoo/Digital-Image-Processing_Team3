@@ -1,65 +1,45 @@
 """Camera coordinates use a mirrored 640 x 480 frame."""
-from settings import FIST_ZONE_TOP, HIT_Y, PALM_HIT_SPEED, RESET_Y
+from settings import INPUT_ZONE_TOP
 
-
-class GestureDetector:
-    def __init__(self, hit_y=HIT_Y, reset_y=RESET_Y, min_speed=180):
-        self.hit_y, self.reset_y, self.min_speed = hit_y, reset_y, min_speed
-        self.ready = False
-        self.previous = None
-
-    def update(self, point, timestamp, locked=False):
-        if point is None or locked:
-            self.previous = None
-            self.ready = False
-            return None
-        x, y = point
-        lane = min(3, max(0, int(x // 160)))
-        if y < self.reset_y:
-            self.ready = True
-        event = None
-        if self.previous is not None:
-            _, old_y, old_t = self.previous
-            dt = timestamp - old_t
-            if self.ready and old_y < self.hit_y <= y:
-                self.ready = False
-                if 0 < dt <= 0.15 and (y - old_y) / dt >= self.min_speed:
-                    event = lane
-        self.previous = (x, y, timestamp)
-        return event
+TAP_TRACKING_GRACE = 0.20
 
 
 def hand_lane(center):
     x, y = center
-    if 0 <= x < 640 and FIST_ZONE_TOP <= y < 480:
+    if 0 <= x < 640 and INPUT_ZONE_TOP <= y < 480:
         return x // 160
     return None
 
 
 class HandMotionDetector:
     def __init__(self):
-        self.open_hands = {}
+        self.open_hands = set()
+        self.tap_positions = {}
 
     def update(self, hands, timestamp):
         actions = []
-        open_hands = {}
+        open_hands = set()
         held_fists = {}
+        tap_positions = {}
         for hand in hands:
             label, shape = hand['label'], hand['shape']
-            point = hand['center']
+            lane = hand_lane(hand['center'])
             if shape == 'OPEN':
-                strike = self.open_hands.get(label)
-                if strike is None:
-                    strike = GestureDetector(min_speed=PALM_HIT_SPEED)
-                open_hands[label] = strike
-                lane = strike.update(point, timestamp)
-                if lane is not None and hand_lane(point) == lane:
-                    actions.append(('tap', lane, label))
-            elif shape == 'FIST':
-                lane = hand_lane(point)
-                if lane is not None:
-                    held_fists[label] = lane
-                    if label in self.open_hands:
-                        actions.append(('hold', lane, label))
+                open_hands.add(label)
+            elif shape == 'FIST' and lane is not None:
+                held_fists[label] = lane
+                if label in self.open_hands:
+                    actions.append(('hold', lane, label))
+
+            previous_lane, _ = self.tap_positions.get(label, (None, timestamp))
+            if lane is not None and lane != previous_lane:
+                actions.append(('tap', lane, label))
+            tap_positions[label] = (lane, timestamp)
+
+        # A brief tracking dropout should not retrigger a stationary hand.
+        for label, (lane, seen_at) in self.tap_positions.items():
+            if label not in tap_positions and timestamp - seen_at <= TAP_TRACKING_GRACE:
+                tap_positions[label] = (lane, seen_at)
+        self.tap_positions = tap_positions
         self.open_hands = open_hands
         return actions, held_fists

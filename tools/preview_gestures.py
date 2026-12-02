@@ -4,7 +4,7 @@ from time import monotonic
 import cv2
 
 from gesture.gesture_detector import HandMotionDetector
-from settings import FIST_ZONE_TOP, HIT_Y, RESET_Y
+from settings import INPUT_ZONE_TOP
 from vision import webcam
 
 
@@ -25,10 +25,9 @@ def main():
                 if kind == 'tap':
                     strikes.add(hand)
 
-            cv2.line(frame, (0, RESET_Y), (639, RESET_Y), (255, 255, 0), 1)
-            cv2.line(frame, (0, HIT_Y), (639, HIT_Y), (0, 255, 0), 2)
+            cv2.line(frame, (0, INPUT_ZONE_TOP), (639, INPUT_ZONE_TOP), (0, 255, 0), 2)
             for x in (160, 320, 480):
-                cv2.line(frame, (x, FIST_ZONE_TOP), (x, 479), (0, 255, 0), 1)
+                cv2.line(frame, (x, INPUT_ZONE_TOP), (x, 479), (0, 255, 0), 1)
             for hand in hands:
                 x, y = hand['center']
                 label = hand['label']

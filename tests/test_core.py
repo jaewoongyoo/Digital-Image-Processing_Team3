@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from gesture.gesture_detector import GestureDetector, HandMotionDetector
+from gesture.gesture_detector import HandMotionDetector
 from gesture.judgement import judge
 from game.game_manager import GameManager
 from game.note_manager import load_chart
@@ -17,19 +17,11 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(judge(0.2), 'GOOD')
         self.assertEqual(judge(0.201), 'MISS')
 
-    def test_strike_rearm_and_tracking_loss(self):
-        detector = GestureDetector()
-        self.assertIsNone(detector.update((80, 300), 0))
-        self.assertEqual(detector.update((80, 450), 0.1), 0)
-        self.assertIsNone(detector.update((80, 460), 0.2))
-        detector.update(None, 0.3)
-        self.assertIsNone(detector.update((80, 450), 0.4))
-
     def test_fist_starts_hold_once_until_reopened(self):
         detector = HandMotionDetector()
         fist = dict(label='Left', center=(240, 450), shape='FIST')
         open_hand = dict(fist, shape='OPEN')
-        self.assertEqual(detector.update([open_hand], 0.0), ([], {}))
+        self.assertEqual(detector.update([open_hand], 0.0), ([('tap', 1, 'Left')], {}))
         self.assertEqual(detector.update([fist], 0.1), ([('hold', 1, 'Left')], {'Left': 1}))
         self.assertEqual(detector.update([fist], 0.2), ([], {'Left': 1}))
         self.assertEqual(detector.update([], 0.3), ([], {}))
@@ -37,18 +29,28 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(detector.update([open_hand], 0.5), ([], {}))
         self.assertEqual(detector.update([fist], 0.6), ([('hold', 1, 'Left')], {'Left': 1}))
 
-    def test_palm_strikes_use_each_hands_speed_and_position(self):
+    def test_tap_uses_the_full_lane_below_the_line(self):
         detector = HandMotionDetector()
-        left = dict(label='Left', center=(80, 300), shape='OPEN')
-        right = dict(label='Right', center=(560, 300), shape='OPEN')
-        detector.update([left, right], 0.0)
-        self.assertEqual(detector.update([dict(left, center=(80, 440)),
-                                          dict(right, center=(560, 415))], 0.1),
-                         ([('tap', 0, 'Left')], {}))
-        self.assertEqual(detector.update([dict(right, center=(560, 430))], 0.2), ([], {}))
-        detector.update([right], 0.3)
-        self.assertEqual(detector.update([dict(right, center=(560, 440))], 0.4),
-                         ([('tap', 3, 'Right')], {}))
+        left = dict(label='Left', center=(0, 349), shape='OPEN')
+        right = dict(label='Right', center=(639, 479), shape='FIST')
+        self.assertEqual(detector.update([left, right], 0),
+                         ([('tap', 3, 'Right')], {'Right': 3}))
+        left = dict(left, center=(0, 350))
+        self.assertEqual(detector.update([left, right], 1),
+                         ([('tap', 0, 'Left')], {'Right': 3}))
+        self.assertEqual(detector.update([left, right], 2), ([], {'Right': 3}))
+        self.assertEqual(detector.update([dict(left, center=(160, 479)), right], 3),
+                         ([('tap', 1, 'Left')], {'Right': 3}))
+
+    def test_tap_rearms_after_leaving_zone_and_ignores_brief_tracking_loss(self):
+        detector = HandMotionDetector()
+        hand = dict(label='Left', center=(80, 450), shape='OPEN')
+        tap = ([('tap', 0, 'Left')], {})
+        self.assertEqual(detector.update([hand], 0), tap)
+        self.assertEqual(detector.update([], 0.05), ([], {}))
+        self.assertEqual(detector.update([hand], 0.10), ([], {}))
+        self.assertEqual(detector.update([dict(hand, center=(80, 349))], 0.15), ([], {}))
+        self.assertEqual(detector.update([hand], 0.20), tap)
 
     def test_webcam_gestures_only_match_their_note_types(self):
         game = GameManager([dict(id=1, type='tap', lane=1, time=1.),

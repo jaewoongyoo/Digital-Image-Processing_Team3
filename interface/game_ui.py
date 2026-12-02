@@ -5,7 +5,10 @@ import cv2
 import numpy as np
 
 from gesture.gesture_detector import hand_lane
-from settings import FIST_ZONE_TOP, HIT_Y, RESET_Y
+from settings import HIT_Y, INPUT_ZONE_TOP
+
+PAD_SIDE_MARGIN = 12
+PAD_BOTTOM = HIT_Y + 20
 
 
 NOTE_COLORS = {
@@ -94,10 +97,10 @@ def draw_receptors(frame, active_lane, strengths=None):
     glow = cv2.GaussianBlur(glow, (0, 0), 9)
     cv2.add(frame, glow, dst=frame)
     for lane in range(4):
-        left, right = lane * 160 + 12, (lane + 1) * 160 - 12
+        left, right = lane * 160 + PAD_SIDE_MARGIN, (lane + 1) * 160 - PAD_SIDE_MARGIN
         # Layered dark base, silver rim, and inset cyan playing surface.
         rounded_rect(frame, left - 3, HIT_Y - 12, right + 3, HIT_Y + 28, 16, (12, 13, 16))
-        rounded_rect(frame, left, HIT_Y - 17, right, HIT_Y + 20, 16, (105, 110, 114))
+        rounded_rect(frame, left, HIT_Y - 17, right, PAD_BOTTOM, 16, (105, 110, 114))
         rounded_rect(frame, left + 2, HIT_Y - 16, right - 2, HIT_Y + 15, 14, (185, 193, 196))
         rounded_rect(frame, left + 4, HIT_Y - 15, right - 4, HIT_Y + 10, 12, (21, 24, 27))
         rounded_rect(frame, left + 8, HIT_Y - 13, right - 8, HIT_Y + 5, 9, (185, 210, 55))
@@ -121,11 +124,8 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
     for x in (160, 320, 480):
         cv2.line(frame, (x, 90), (x, 480), (95, 95, 95), 1)
     if camera_status == 'live' and state != 'result':
-        cv2.line(frame, (0, RESET_Y), (639, RESET_Y), (105, 110, 120), 1)
-        text(frame, 'Raise palm above this line', RESET_Y - 9, 0.45)
-        cv2.line(frame, (0, FIST_ZONE_TOP), (639, FIST_ZONE_TOP), (155, 165, 175), 1)
-        cv2.putText(frame, 'HOLD zone', (527, FIST_ZONE_TOP + 16),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (210, 210, 210), 1, cv2.LINE_AA)
+        cv2.line(frame, (0, INPUT_ZONE_TOP), (639, INPUT_ZONE_TOP), (155, 165, 175), 1)
+        text(frame, 'Input zone below', INPUT_ZONE_TOP - 9, 0.45)
     if state == 'playing':
         hud = frame[:120].copy()
         for note in game.notes:
@@ -156,7 +156,12 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
             feedback = f'{feedback}   |   HOLDING'
         text(frame, f'{now:.1f}s   {feedback}', 115)
     active_lane = game.active['lane'] if game.active is not None else None
-    strengths = effects.strengths(time.monotonic() if timestamp is None else timestamp, held_lanes) if effects else None
+    lit_lanes = set(held_lanes)
+    for hand in hands:
+        lane = hand_lane(hand['center'])
+        if lane is not None:
+            lit_lanes.add(lane)
+    strengths = effects.strengths(time.monotonic() if timestamp is None else timestamp, lit_lanes) if effects else None
     draw_receptors(frame, active_lane, strengths)
     for hand in hands:
         x, y = hand['center']
@@ -180,7 +185,7 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
     if state == 'ready':
         text(frame, 'SPACE: start', 170)
         if camera_status == 'live':
-            text(frame, 'HIT: Swing an open palm down through the pad.', 202, 0.5)
+            text(frame, 'TAP: Move your hand below the line in the lane.', 202, 0.5)
             text(frame, 'HOLD: Close your fist and keep that hand in the lane.', 228, 0.5)
             if 'chord' in game.success:
                 text(frame, 'CHORD: Strike the two linked pads with both hands.', 254, 0.5)

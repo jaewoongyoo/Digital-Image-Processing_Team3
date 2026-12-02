@@ -107,9 +107,10 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False):
             keyboard_actions = [(None, lane, None) for lane in controls.pressed]
             hit_lanes = set()
             for kind, lane, hand in keyboard_actions + hand_actions:
+                effects.trigger(lane, stamp)
                 if lane not in hit_lanes and game.hit(lane, now, kind=kind, hand=hand):
-                    effects.trigger(lane, stamp)
                     hit_lanes.add(lane)
+            held_lanes.update(held_fists.values())
             if game.active is not None:
                 hand, lane = game.active['hand'], game.active['lane']
                 if (hand, lane) in held_inputs:

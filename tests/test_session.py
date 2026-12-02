@@ -5,11 +5,46 @@ import numpy as np
 
 from game.game_manager import GameManager
 from game.session import play
+from interface.game_ui import draw, PadEffects
 from interface.keyboard_input import KeyboardInput, LANE_KEYS
 from settings import HIT_Y
 
 
 class SessionTests(unittest.TestCase):
+    def test_ready_pad_lights_for_either_hand_shape_below_the_line(self):
+        game = GameManager([])
+        image = np.zeros((480, 640, 3), dtype=np.uint8)
+        baseline = draw(image, game, 0, 'ready', [], 30, PadEffects(), timestamp=0)
+        for shape in ('OPEN', 'FIST'):
+            with self.subTest(shape=shape):
+                hands = [dict(label='Left', center=(0, 479), shape=shape)]
+                lit = draw(image, game, 0, 'ready', hands, 30, PadEffects(), timestamp=0)
+                self.assertGreater(int(lit[HIT_Y - 4, 60, 0]), int(baseline[HIT_Y - 4, 60, 0]))
+                self.assertEqual(lit[HIT_Y - 4, 240, 0], baseline[HIT_Y - 4, 240, 0])
+
+    def test_hand_inputs_light_pads_without_a_matching_note(self):
+        notes = [dict(id=1, type='tap', lane=1, time=5.)]
+        game = GameManager(notes)
+        left = dict(label='Left', center=(80, 320), shape='OPEN')
+        right = dict(label='Right', center=(560, 340), shape='OPEN')
+        image = np.zeros((480, 640, 3), dtype=np.uint8)
+        frames = [(image, [left, right]), (image, [left, right]),
+                  (image, [dict(left, center=(80, 440)), dict(right, center=(560, 350), shape='FIST')]),
+                  (image, [dict(right, center=(560, 350), shape='FIST')]), (image, [])]
+        controls = [KeyboardInput(begin=True), KeyboardInput(), KeyboardInput(),
+                    KeyboardInput(), KeyboardInput(quit_requested=True)]
+        with patch('game.session.GameManager', return_value=game), \
+             patch('game.session.time.monotonic', side_effect=[0, 0, 3, 3, 3.08, 3.5]), \
+             patch('game.session.keyboard_input.poll', side_effect=controls), \
+             patch('game.session.webcam.read', side_effect=frames), \
+             patch('game.session.cv2.imshow') as show:
+            play(notes, Mock(), object(), 0)
+        before, inputs, held = (call.args[1] for call in show.call_args_list[-3:])
+        self.assertGreater(int(inputs[HIT_Y - 4, 80, 0]), int(before[HIT_Y - 4, 80, 0]))
+        self.assertEqual(held[HIT_Y - 4, 80, 0], before[HIT_Y - 4, 80, 0])
+        self.assertGreater(int(held[HIT_Y - 4, 560, 0]), int(before[HIT_Y - 4, 560, 0]))
+        self.assertEqual(game.score, 0)
+
     def run_keyboard_hold(self, camera, hands, release=False):
         notes = [dict(id=1, type='hold', lane=1, time=0., duration=0.3)]
         game = GameManager(notes)
