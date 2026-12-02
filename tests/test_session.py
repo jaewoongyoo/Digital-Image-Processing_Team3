@@ -34,6 +34,11 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(game.counts['MISS'], 1)
         self.assertEqual(game.success['hold'], 0)
 
+    def test_camera_pointer_sustains_hold(self):
+        game = self.run_keyboard_hold(object(), (240, 425))
+        self.assertEqual(game.success['hold'], 1)
+        self.assertEqual(game.counts['MISS'], 0)
+
     def test_camera_mode_ignores_keyboard_notes(self):
         for point in (None, (80, 450)):
             with self.subTest(point=point), \

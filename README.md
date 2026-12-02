@@ -5,7 +5,8 @@
 - `python main.py`: camera game window only; hand tracking judges notes. No HSV settings or keyboard panel.
 - `python keyboard_main.py`: keyboard-only development without a camera. Focus the Keyboard input window and use D/F/J/K; keep the key down for HOLD notes.
 - Both modes: SPACE starts, R resets, ESC quits.
-- The current tracker's internal HSV processing remains in place. Integrate the team's replacement hand tracker through `vision/webcam.py:read()`.
+- Camera mode uses MediaPipe bare-hand tracking via `vision/hand_pointer.py`; the index fingertip controls the pointer. Install updated dependencies with `python -m pip install -r requirements.txt` (Python 3.12).
+- The team's existing HSV tracker is preserved separately. Integrate its replacement through `vision/webcam.py:read()`.
 - Legacy HSV settings-window instructions below no longer apply to the default launch.
 
 

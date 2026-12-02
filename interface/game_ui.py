@@ -132,11 +132,14 @@ def draw(frame, game, now, state, point, fps, effects=None, held_lanes=(), times
     draw_receptors(frame, active_lane, strengths)
     if point is not None:
         cv2.circle(frame, point, 12, (0, 255, 0), 3)
+    if not keyboard_mode:
+        status = f'Index tip: {point[0]}, {point[1]}' if point is not None else 'No hand detected - show your hand to the camera'
+        text(frame, status, 85, 0.5)
     text(frame, f'HAND BEAT   Score {game.score}   Combo {game.combo}', 30)
     inputs = 'D F J K' if keyboard_mode else 'Hand tracking'
     text(frame, f'{fps:.0f} FPS | {inputs} | ESC quit | R reset', 60, 0.5)
     if state == 'ready':
-        hint = 'D F J K: strike / hold' if keyboard_mode else 'Hand: raise then strike'
+        hint = 'D F J K: strike / hold' if keyboard_mode else 'Point into a pad: hit / stay: hold'
         text(frame, f'SPACE: start | {hint}', 170, 0.55)
     elif state == 'countdown':
         text(frame, f'Starting in {max(1, int(-now) + 1)}', 170)

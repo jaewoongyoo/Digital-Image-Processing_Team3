@@ -9,12 +9,12 @@ import pygame
 
 from game.game_manager import GameManager
 from game.note_manager import load_chart
-from gesture.gesture_detector import GestureDetector
+from gesture.gesture_detector import PointerInput, panel_lane
 from interface import keyboard_input
 from interface.audio_manager import AudioManager, create_demo
 from interface.game_ui import draw, PadEffects
 from vision import webcam
-from settings import DISPLAY_WIDTH, DISPLAY_HEIGHT, HOLD_TOP
+from settings import DISPLAY_WIDTH, DISPLAY_HEIGHT
 
 
 def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
@@ -36,6 +36,7 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
     finally:
         if camera is not None:
             camera.release()
+            webcam.close()
         if audio is not None:
             audio.close()
         pygame.quit()
@@ -44,7 +45,7 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
 
 
 def play(notes, audio, camera, audio_offset):
-    game, detector = GameManager(notes), GestureDetector()
+    game, detector = GameManager(notes), PointerInput()
     state, start, previous = 'ready', 0.0, time.monotonic()
     effects = PadEffects()
     while True:
@@ -61,7 +62,7 @@ def play(notes, audio, camera, audio_offset):
             break
         if controls.reset:
             audio.stop()
-            game, detector = GameManager(notes), GestureDetector()
+            game, detector = GameManager(notes), PointerInput()
             effects.clear()
             state = 'ready'
         if controls.begin and state == 'ready':
@@ -79,9 +80,11 @@ def play(notes, audio, camera, audio_offset):
                 down = pygame.key.get_pressed()
                 held_lanes = {i for i, key in enumerate(keyboard_input.LANE_KEYS) if down[key]}
             held = None
-            if camera is not None and point is not None and HOLD_TOP <= point[1] < 480:
-                held = min(3, point[0] // 160)
-            lane = detector.update(point, stamp, game.active is not None)
+            if camera is not None:
+                held = panel_lane(point)
+                if held is not None:
+                    held_lanes.add(held)
+            lane = detector.update(point)
             hits = controls.pressed if camera is None else ([] if lane is None else [lane])
             for hit_lane in hits:
                 effects.trigger(hit_lane, stamp)
