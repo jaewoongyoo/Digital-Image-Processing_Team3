@@ -9,12 +9,12 @@ import pygame
 
 from game.game_manager import GameManager
 from game.note_manager import load_chart
-from gesture.gesture_detector import GestureDetector
+from gesture.gesture_detector import HandMotionDetector
 from interface import keyboard_input
 from interface.audio_manager import AudioManager, create_demo
 from interface.game_ui import draw, PadEffects
 from vision import webcam
-from settings import DISPLAY_WIDTH, DISPLAY_HEIGHT, HOLD_TOP
+from settings import DISPLAY_WIDTH, DISPLAY_HEIGHT
 
 
 def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
@@ -25,17 +25,26 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
             create_demo(demo_path)
         audio = AudioManager(chart['audio'])
         if not keyboard:
-            camera = cv2.VideoCapture(camera_index)
-            webcam.configure(camera)
+            try:
+                camera = cv2.VideoCapture(camera_index)
+                webcam.configure(camera)
+            except (ImportError, RuntimeError, cv2.error) as exc:
+                print(f'Hand Beat camera: {exc}', file=sys.stderr)
+                if camera is not None:
+                    camera.release()
+                    camera = None
         cv2.namedWindow('Hand Beat', cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
         cv2.resizeWindow('Hand Beat', DISPLAY_WIDTH, DISPLAY_HEIGHT)
-        play(chart['notes'], audio, camera, audio_offset_ms / 1000)
+        play(chart['notes'], audio, camera, audio_offset_ms / 1000,
+             camera_requested=not keyboard)
     except (OSError, ValueError, KeyError, RuntimeError, cv2.error, pygame.error) as exc:
         print(f'Hand Beat error: {exc}', file=sys.stderr)
         return 1
     finally:
         if camera is not None:
             camera.release()
+        if not keyboard:
+            webcam.close()
         if audio is not None:
             audio.close()
         pygame.quit()
@@ -43,25 +52,30 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
     return 0
 
 
-def play(notes, audio, camera, audio_offset):
-    game, detector = GameManager(notes), GestureDetector()
+def play(notes, audio, camera, audio_offset, *, camera_requested=False):
+    game, detector = GameManager(notes), HandMotionDetector()
     state, start, previous = 'ready', 0.0, time.monotonic()
     effects = PadEffects()
+    blank = np.zeros((480, 640, 3), dtype=np.uint8)
+    camera_mode = camera_requested or camera is not None
     while True:
+        frame, hands = webcam.read(camera) if camera is not None else (None, [])
+        keyboard_enabled = frame is None
+        controls = keyboard_input.poll(keyboard=keyboard_enabled)
+        if controls.quit_requested:
+            break
         stamp = time.monotonic()
         fps = 1 / max(stamp - previous, 1e-6)
         previous = stamp
-        if camera is None:
-            frame, point = np.zeros((480, 640, 3), dtype=np.uint8), None
-        else:
-            frame, point = webcam.read(camera)
 
-        controls = keyboard_input.poll(keyboard=camera is None)
-        if controls.quit_requested:
-            break
+        camera_status = None
+        if camera_mode:
+            camera_status = 'live' if frame is not None else 'unavailable'
+        if frame is None:
+            frame = blank
         if controls.reset:
             audio.stop()
-            game, detector = GameManager(notes), GestureDetector()
+            game, detector = GameManager(notes), HandMotionDetector()
             effects.clear()
             state = 'ready'
         if controls.begin and state == 'ready':
@@ -72,26 +86,35 @@ def play(notes, audio, camera, audio_offset):
             stamp = start
             state = 'playing'
 
-        now = stamp - start - audio_offset
+        now = stamp - start
+        hand_actions, held_fists = detector.update(hands, stamp)
         held_lanes = set()
         if state == 'playing':
-            if camera is None:
+            now -= audio_offset
+            held_inputs = set(held_fists.items())
+            if keyboard_enabled:
                 down = pygame.key.get_pressed()
-                held_lanes = {i for i, key in enumerate(keyboard_input.LANE_KEYS) if down[key]}
-            held = None
-            if camera is not None and point is not None and HOLD_TOP <= point[1] < 480:
-                held = min(3, point[0] // 160)
-            lane = detector.update(point, stamp, game.active is not None)
-            hits = controls.pressed if camera is None else ([] if lane is None else [lane])
-            for hit_lane in hits:
-                effects.trigger(hit_lane, stamp)
-                game.hit(hit_lane, now)
-            if game.active is not None and game.active['lane'] in held_lanes:
-                held = game.active['lane']
-            game.update(now, held)
-            if game.active is not None and held == game.active['lane']:
-                held_lanes.add(held)
+                held_inputs.update((None, lane) for lane, key in enumerate(keyboard_input.LANE_KEYS) if down[key])
+            held_lane, released = None, False
+            if game.active is not None:
+                hand, lane = game.active['hand'], game.active['lane']
+                if (hand, lane) in held_inputs:
+                    held_lane = lane
+                elif hand is not None:
+                    released = any(observation['label'] == hand for observation in hands)
+            game.update(now, held_lane, hold_released=released)
+
+            keyboard_actions = [(None, lane, None) for lane in controls.pressed]
+            hit_lanes = set()
+            for kind, lane, hand in keyboard_actions + hand_actions:
+                if lane not in hit_lanes and game.hit(lane, now, kind=kind, hand=hand):
+                    effects.trigger(lane, stamp)
+                    hit_lanes.add(lane)
+            if game.active is not None:
+                hand, lane = game.active['hand'], game.active['lane']
+                if (hand, lane) in held_inputs:
+                    held_lanes.add(lane)
             if game.finished and not audio.busy():
                 state = 'result'
-        cv2.imshow('Hand Beat', draw(frame, game, now, state, point, fps,
-                                       effects, held_lanes, stamp, keyboard_mode=camera is None))
+        cv2.imshow('Hand Beat', draw(frame, game, now, state, hands, fps,
+                                    effects, held_lanes, stamp, camera_status=camera_status))

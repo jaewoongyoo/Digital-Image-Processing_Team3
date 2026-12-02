@@ -7,11 +7,14 @@
     {"id": 3, "type": "tap", "lane": 2, "time": 4.0},
     {"id": 4, "type": "tap", "lane": 3, "time": 5.0},
     {"id": 5, "type": "hold", "lane": 1, "time": 6.0, "duration": 2.0},
+    {"id": 14, "type": "tap", "lane": 2, "time": 7.0},
+    {"id": 12, "type": "chord", "lanes": [1, 2], "time": 8.5},
     {"id": 6, "type": "tap", "lane": 3, "time": 9.0},
     {"id": 7, "type": "tap", "lane": 2, "time": 10.0},
     {"id": 8, "type": "hold", "lane": 0, "time": 11.0, "duration": 2.0},
     {"id": 9, "type": "tap", "lane": 1, "time": 14.0},
     {"id": 10, "type": "tap", "lane": 2, "time": 15.0},
-    {"id": 11, "type": "hold", "lane": 3, "time": 16.0, "duration": 2.0}
+    {"id": 11, "type": "hold", "lane": 3, "time": 16.0, "duration": 2.0},
+    {"id": 13, "type": "chord", "lanes": [0, 3], "time": 19.0}
   ]
 }

@@ -1,4 +1,5 @@
 from gesture.judgement import judge
+from settings import CHORD_WINDOW
 
 
 class GameManager:
@@ -7,31 +8,70 @@ class GameManager:
         self.score = self.combo = self.max_combo = 0
         self.counts = {"PERFECT": 0, "GOOD": 0, "MISS": 0}
         self.success = {"tap": 0, "hold": 0}
+        if any(note["type"] == "chord" for note in self.notes):
+            self.success["chord"] = 0
+        self._chord_hits = {}
         self.active = None
         self.last_valid = None
         self.feedback = "READY"
 
     def result(self, note, grade):
+        kind = note["type"]
+        if kind == "chord":
+            self._chord_hits.pop(note["id"], None)
         note["state"] = "miss" if grade == "MISS" else "complete"
         self.counts[grade] += 1
         self.feedback = grade
         if grade == "MISS":
             self.combo = 0
         else:
-            self.score += (300 if grade == "PERFECT" else 100) + (300 if note["type"] == "hold" else 0)
+            points = 300 if grade == "PERFECT" else 100
+            if kind == "hold":
+                points += 300
+            elif kind == "chord":
+                points *= 2
+            self.score += points
             self.combo += 1
             self.max_combo = max(self.max_combo, self.combo)
-            self.success[note["type"]] += 1
+            self.success[kind] += 1
 
-    def hit(self, lane, now):
+    def hit(self, lane, now, *, kind=None, hand=None):
         if self.active is not None:
-            return
-        candidates = [n for n in self.notes if n["state"] == "pending"
-                      and n["lane"] == lane and abs(n["time"] - now) <= 0.2 + 1e-9]
+            holding_hand = self.active["hand"]
+            allowed_hands = {None} if holding_hand is None else {"Left", "Right"} - {holding_hand}
+            if lane == self.active["lane"] or hand not in allowed_hands:
+                return False
+        candidates = []
+        for note in self.notes:
+            error = abs(note["time"] - now)
+            if note["state"] != "pending" or error > 0.2 + 1e-9:
+                continue
+            note_type = note["type"]
+            if self.active is not None and note_type != "tap":
+                continue
+            if note_type == "chord":
+                if lane not in note["lanes"] or kind not in (None, "tap"):
+                    continue
+                first = self._chord_hits.get(note["id"])
+                if first is not None and now - first[1] <= CHORD_WINDOW + 1e-9:
+                    first_lane, first_time, first_hand = first
+                    both_keys = first_hand is None and hand is None
+                    both_hands = {first_hand, hand} == {"Left", "Right"}
+                    if lane != first_lane and (both_keys or both_hands):
+                        self.result(note, judge(max(error, abs(first_time - note["time"]))))
+                        return True
+                    continue
+            elif lane != note["lane"] or (kind is not None and note_type != kind):
+                continue
+            candidates.append(note)
         if not candidates:
-            return
+            return False
         note = min(candidates, key=lambda n: abs(n["time"] - now))
+        if note["type"] == "chord":
+            self._chord_hits[note["id"]] = (lane, now, hand)
+            return True
         grade = judge(now - note["time"])
+        note["hand"] = hand
         if note["type"] == "hold":
             note["state"] = "holding"
             note["grade"] = grade
@@ -39,25 +79,23 @@ class GameManager:
             self.feedback = "HOLDING"
         else:
             self.result(note, grade)
+        return True
 
-    def update(self, now, held_lane):
+    def update(self, now, held_lane, *, hold_released=False):
         if self.active is not None:
             note = self.active
             end = note["time"] + note["duration"]
             # Evaluate only the interval through the scheduled end.
             check_time = min(now, end)
-            if held_lane == note["lane"]:
-                # A long frame gap cannot establish continuous tracking.
-                valid = check_time - self.last_valid <= 0.2 + 1e-9
-                self.last_valid = check_time
-            else:
-                valid = check_time - self.last_valid <= 0.2 + 1e-9
-            if not valid:
+            tracking_lost = check_time - self.last_valid > 0.2 + 1e-9
+            if tracking_lost or (hold_released and now < end):
                 self.result(note, "MISS")
                 self.active = None
             elif now >= end:
                 self.result(note, note["grade"])
                 self.active = None
+            elif held_lane == note["lane"]:
+                self.last_valid = check_time
         for note in self.notes:
             if note["state"] == "pending" and now - note["time"] > 0.2 + 1e-9:
                 self.result(note, "MISS")

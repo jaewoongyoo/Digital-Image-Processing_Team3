@@ -20,6 +20,8 @@ def poll(keyboard=True):
         pygame.display.init()
         pygame.display.set_mode((420, 80))
         pygame.display.set_caption('Keyboard input: focus here - D F J K / SPACE / R / ESC')
+    elif not keyboard and pygame.display.get_init():
+        pygame.display.quit()
 
     controls = KeyboardInput()
     for event in pygame.event.get() if keyboard else ():

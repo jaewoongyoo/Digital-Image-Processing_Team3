@@ -1,29 +1,80 @@
-"""Capture camera frames; keep tracking independent of calibration windows."""
+"""Capture webcam frames with MediaPipe hand tracking."""
+from math import dist
+
 import cv2
 
-from vision.hand_tracker import track
+
+class HandShapeTracker:
+    def __init__(self):
+        import mediapipe as mp
+
+        self.mp_hands = mp.solutions.hands
+        self.hands = self.mp_hands.Hands(
+            static_image_mode=False,
+            max_num_hands=2,
+            min_detection_confidence=0.7,
+            min_tracking_confidence=0.7
+        )
+        self.mp_draw = mp.solutions.drawing_utils
+
+    @staticmethod
+    def get_hand_state(hand_landmarks):
+        points = [(point.x, point.y, point.z) for point in hand_landmarks.landmark]
+        folded_count = 0
+        for mcp, pip, tip in ((5, 6, 8), (9, 10, 12), (13, 14, 16), (17, 18, 20)):
+            base, middle, end = points[mcp], points[pip], points[tip]
+            # A folded fingertip returns toward the base regardless of hand orientation.
+            if dist(base, end) < 1.2 * dist(base, middle):
+                folded_count += 1
+        return "FIST" if folded_count >= 3 else "OPEN"
+
+    def process(self, frame):
+        frame = cv2.resize(cv2.flip(frame, 1), (640, 480))
+        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        results = self.hands.process(rgb_frame)
+
+        hands_data = []
+        if results.multi_hand_landmarks and results.multi_handedness:
+            poses = results.multi_hand_world_landmarks or results.multi_hand_landmarks
+            for hand_landmarks, handedness, pose in zip(
+                results.multi_hand_landmarks, results.multi_handedness, poses
+            ):
+                self.mp_draw.draw_landmarks(frame, hand_landmarks, self.mp_hands.HAND_CONNECTIONS)
+
+                hand_label = handedness.classification[0].label
+                h, w, _ = frame.shape
+                palm = hand_landmarks.landmark[9]  # Middle-finger MCP
+                cx, cy = int(palm.x * w), int(palm.y * h)
+
+                hands_data.append({
+                    "label": hand_label,
+                    "center": (cx, cy),
+                    "shape": self.get_hand_state(pose)
+                })
+        return frame, hands_data
+
+
+tracker = None
 
 
 def configure(camera):
-    camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+    global tracker
     if not camera.isOpened():
-        raise RuntimeError('Cannot open webcam. Try keyboard_main.py or --camera 1.')
+        raise RuntimeError('Cannot open webcam. Try --keyboard or --camera 1.')
+
+    if tracker is None:
+        tracker = HandShapeTracker()
 
 
-def show_settings():
-    cv2.namedWindow('HSV settings')
-    for name, value, limit in [('H low', 35, 179), ('H high', 85, 179),
-                               ('S low', 80, 255), ('S high', 255, 255),
-                               ('V low', 60, 255), ('V high', 255, 255)]:
-        cv2.createTrackbar(name, 'HSV settings', value, limit, lambda _: None)
+def close():
+    global tracker
+    if tracker is not None:
+        active_tracker, tracker = tracker, None
+        active_tracker.hands.close()
 
 
 def read(camera):
     ok, frame = camera.read()
-    if not ok:
-        raise RuntimeError('Webcam disconnected or frame unavailable.')
-    frame = cv2.resize(cv2.flip(frame, 1), (640, 480))
-    # Preserve the existing tracker until the hand-recognition replacement lands.
-    point, _, _ = track(frame, (35, 80, 60), (85, 255, 255))
-    return frame, point
+    if not ok or frame is None:
+        return None, []
+    return tracker.process(frame)
