@@ -60,7 +60,8 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False):
     camera_mode = camera_requested or camera is not None
     while True:
         frame, hands = webcam.read(camera) if camera is not None else (None, [])
-        controls = keyboard_input.poll()
+        keyboard_enabled = frame is None
+        controls = keyboard_input.poll(keyboard=keyboard_enabled)
         if controls.quit_requested:
             break
         stamp = time.monotonic()
@@ -90,9 +91,10 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False):
         held_lanes = set()
         if state == 'playing':
             now -= audio_offset
-            down = pygame.key.get_pressed()
             held_inputs = set(held_fists.items())
-            held_inputs.update((None, lane) for lane, key in enumerate(keyboard_input.LANE_KEYS) if down[key])
+            if keyboard_enabled:
+                down = pygame.key.get_pressed()
+                held_inputs.update((None, lane) for lane, key in enumerate(keyboard_input.LANE_KEYS) if down[key])
             held_lane, released = None, False
             if game.active is not None:
                 hand, lane = game.active['hand'], game.active['lane']

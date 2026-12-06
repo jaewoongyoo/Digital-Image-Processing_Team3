@@ -15,14 +15,16 @@ class KeyboardInput:
     quit_requested: bool = False
 
 
-def poll():
-    if not pygame.display.get_init():
+def poll(keyboard=True):
+    if keyboard and not pygame.display.get_init():
         pygame.display.init()
         pygame.display.set_mode((420, 80))
         pygame.display.set_caption('Keyboard input: focus here - D F J K / SPACE / R / ESC')
+    elif not keyboard and pygame.display.get_init():
+        pygame.display.quit()
 
     controls = KeyboardInput()
-    for event in pygame.event.get():
+    for event in pygame.event.get() if keyboard else ():
         if event.type == pygame.QUIT:
             controls.quit_requested = True
         if event.type == pygame.KEYDOWN:

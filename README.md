@@ -33,6 +33,7 @@ python -m pip install -r requirements.txt
 
 # 키보드로 먼저 테스트
 python main.py --keyboard
+# 또는 python keyboard_main.py
 
 # 웹캠으로 플레이
 python main.py
@@ -58,7 +59,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 | `R` | 초기화 후 시작 대기 |
 | `ESC` | 종료 |
 
-키보드 플레이 시 별도의 **Keyboard input** 창을 클릭해 포커스를 둡니다. 게임 화면에서도 시작·초기화·종료 키를 사용할 수 있습니다.
+키보드 플레이 시 별도의 **Keyboard input** 창을 클릭해 포커스를 둡니다. 카메라가 정상 작동할 때는 손동작으로 노트를 판정합니다. 게임 화면에서도 시작·초기화·종료 키를 사용할 수 있습니다.
 
 - **HIT**는 편 손을 준비선 위로 올린 뒤 해당 레인의 패드를 향해 내리칩니다. 중지 뿌리 관절(MediaPipe 랜드마크 9번)이 판정선을 최소 240px/s로 통과하면 단타 입력으로 처리합니다. 테스트 파일의 8px/프레임을 30 FPS 기준으로 환산한 값입니다.
 - **HOLD**는 롱노트가 패드에 닿을 때 해당 레인의 HOLD 영역에서 주먹을 쥡니다. 시작한 손을 같은 레인에서 노트 끝까지 유지하면 점수가 올라갑니다. 유지하는 동안 반대편 손으로 다른 레인의 단타를 맞힐 수 있습니다.

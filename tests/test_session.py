@@ -27,7 +27,7 @@ class SessionTests(unittest.TestCase):
             play(notes, Mock(), camera, 0)
         return game
 
-    def test_keyboard_hold_in_camera_and_keyboard_modes(self):
+    def test_keyboard_hold_when_camera_frame_is_unavailable_or_in_keyboard_mode(self):
         other_lane = [dict(label='Left', center=(80, 450), shape='FIST')]
         for camera, hands in ((object(), []), (object(), other_lane), (None, [])):
             with self.subTest(camera=camera, hands=hands):

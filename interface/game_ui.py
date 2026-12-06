@@ -173,7 +173,8 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
         cv2.putText(frame, label, origin,
                     cv2.FONT_HERSHEY_SIMPLEX, 0.43, color, 1, cv2.LINE_AA)
     text(frame, f'HAND BEAT   Score {game.score}   Combo {game.combo}', 30)
-    text(frame, f'{fps:.0f} FPS | D F J K | ESC quit | R reset', 60, 0.5)
+    inputs = 'Hand tracking' if camera_status == 'live' else 'D F J K'
+    text(frame, f'{fps:.0f} FPS | {inputs} | ESC quit | R reset', 60, 0.5)
     if camera_status == 'unavailable':
         text(frame, 'Camera unavailable | Keyboard input active', 85, 0.5)
     if state == 'ready':

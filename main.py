@@ -5,9 +5,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 
 
-def main():
+def main(keyboard=False):
     parser = argparse.ArgumentParser(description='Hand Beat prototype')
-    parser.add_argument('--keyboard', action='store_true', help='Use keyboard simulation instead of webcam')
+    parser.add_argument('--keyboard', action='store_true', default=keyboard,
+                        help='Use keyboard simulation instead of webcam')
     parser.add_argument('--camera', type=int, default=0, help='Webcam device index (default: 0)')
     parser.add_argument('--chart', type=Path, default=ROOT / 'charts/test_music.json')
     parser.add_argument('--audio-offset-ms', type=float,
