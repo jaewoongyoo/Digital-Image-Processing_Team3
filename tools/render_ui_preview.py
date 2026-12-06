@@ -14,6 +14,19 @@ from game.game_manager import GameManager
 from interface.game_ui import PadEffects, draw, ink
 
 
+def preview_landmarks(hand):
+    """Synthetic display-only hand geometry, never recognition or camera data."""
+    offsets = [(0, 49), (-20, 35), (-34, 22), (-43, 8), (-49, -4),
+               (-24, 3), (-28, -18), (-30, -34), (-32, -48),
+               (0, 0), (0, -23), (0, -43), (0, -59),
+               (20, 4), (23, -18), (25, -35), (27, -48),
+               (37, 13), (43, -3), (47, -16), (51, -29)]
+    x, y = hand['center']
+    if hand['shape'] == 'FIST':
+        offsets = [(dx * .60, dy * .28 + 4) for dx, dy in offsets]
+    return dict(hand, landmarks=[(int(x + dx), int(y + dy)) for dx, dy in offsets])
+
+
 def scenes():
     notes = [dict(id=1, type='tap', lane=0, time=2.),
              dict(id=2, type='hold', lane=1, time=2.6, duration=1.1),
@@ -50,6 +63,7 @@ def main():
     effects = PadEffects()
     tiles, timings = [], []
     for index, (name, game, now, state, hands, held, camera_status) in enumerate(scenes()):
+        hands = [preview_landmarks(hand) for hand in hands]
         stamp = index * .5
         if name == '04-perfect':
             effects.trigger(0, stamp)

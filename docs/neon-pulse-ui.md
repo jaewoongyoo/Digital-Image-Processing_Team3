@@ -1,5 +1,37 @@
 # NEON PULSE UI
 
+## Portrait hologram refinement (2026-12-06)
+
+The team's preferred `assets/4.png` now guides the visual treatment. The camera
+retains up to 62% brightness near the portrait center and fades toward the
+edges, with cyan/violet edge light. It uses the live camera directly; no portrait
+image, face detector, camera crop, or generated character is required.
+
+- Three translucent, chamfered HUD panels with local bloom and a white combo core.
+- Soft neon note halos, bright capsule highlights, chevron HOLD energy flow.
+- Holographic pad orbits, short strike beams, expanding rings and spark trails.
+- Slow lane highlights and a shallow grid confined below the note field.
+- More transparent ready/results panels and rotating countdown arcs.
+- Actual hand landmark positions are passed through as display metadata and
+  redrawn in mint above the camera shading; gesture recognition is unchanged.
+
+`interface/ui_lighting.py` caches the portrait light map and small additive glow
+sprites. It adds no dependencies and performs no per-frame full-screen blur.
+Preview backgrounds remain synthetic; webcam visibility and tracking must also
+be checked on the target camera. Preview outputs live in ignored `.design-preview/`.
+
+The fixed 4:3 play space, note-type colors, hand mapping, input timing and scoring
+remain unchanged. The reference's decorative camera/pause buttons, invented
+song metadata, and lane-specific gestures are not part of this refinement.
+
+Validation: all 38 existing tests pass under the project `.venv312` (Python
+3.12.11, OpenCV 4.11.0, NumPy 1.26.4), including rendering with landmark metadata
+without mutating camera, game or hand input. Nine synthetic scenes were rendered
+at both supported sizes and the ready and strike screens were visually checked.
+On this machine, 120 draws after 10 warmups measured baseline median/p95
+3.94/4.59ms versus 7.99/9.52ms with this refinement. This is renderer CPU time,
+excluding camera, tracking, audio and display; it is not a live FPS claim.
+
 Implements the supplied `HandBeat_Final_UI_Design.md` and the visual direction
 of `assets.zip` (primarily `02-holographic.png` and `4.png`). Reference images
 are mood boards: the actual game keeps four parallel lanes and its 4:3 space.

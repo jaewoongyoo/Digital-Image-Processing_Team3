@@ -49,6 +49,7 @@ class HandShapeTracker:
                 hands_data.append({
                     "label": hand_label,
                     "center": (cx, cy),
+                    "landmarks": [(int(p.x * w), int(p.y * h)) for p in hand_landmarks.landmark],
                     "shape": self.get_hand_state(pose)
                 })
         return frame, hands_data

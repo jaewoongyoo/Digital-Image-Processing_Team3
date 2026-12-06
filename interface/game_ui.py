@@ -7,9 +7,15 @@ import numpy as np
 
 from gesture.gesture_detector import hand_lane
 from interface.ui_theme import COLORS as C, GESTURE_HELP, LANE_KEYS, NOTE_SPEED
+from interface.ui_lighting import glow, portrait_background, stage_trim
 from settings import FIST_ZONE_TOP, HIT_Y, RESET_Y
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
+HAND_CONNECTIONS = ((0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7),
+                    (7, 8), (5, 9), (9, 10), (10, 11), (11, 12), (9, 13),
+                    (13, 14), (14, 15), (15, 16), (13, 17), (0, 17),
+                    (17, 18), (18, 19), (19, 20))
+
 
 
 def ink(frame, label, x, y, scale=.4, color=None, thickness=1, centered=False):
@@ -50,45 +56,65 @@ def panel(frame, box, accent=None, opacity=.86):
     left, top, right, bottom = box
     roi = frame[top:bottom + 1, left:right + 1]
     cv2.addWeighted(roi, 1 - opacity, np.full_like(roi, C['panel']), opacity, 0, dst=roi)
-    rounded_rect(frame, left, top, right, bottom, 9, accent or C['lane'], 1)
-    cv2.line(frame, (left + 12, top), (left + 46, top), accent or C['tap'], 2, cv2.LINE_AA)
+    accent = accent or C['tap']
+    points = np.array([(left + 11, top), (right - 11, top), (right, top + 11),
+                       (right, bottom - 11), (right - 11, bottom),
+                       (left + 11, bottom), (left, bottom - 11), (left, top + 11)])
+    cv2.polylines(frame, [points], True, C['lane'], 1, cv2.LINE_AA)
+    cv2.polylines(frame, [points[:3]], False, accent, 1, cv2.LINE_AA)
+    cv2.polylines(frame, [points[4:7]], False, accent, 1, cv2.LINE_AA)
+    cv2.line(frame, (left + 19, top + 3), (left + 56, top + 3), C['text'], 1, cv2.LINE_AA)
+    glow(frame, left + 38, top, 48, 10, accent, .27)
+    glow(frame, right - 32, bottom, 40, 8, accent, .22)
 
 
-def icon(frame, x, y, kind, color):
+def icon(frame, x, y, kind, color, scale=1.):
+    def point(dx, dy):
+        return (int(x + dx * scale), int(y + dy * scale))
+
+    stroke = 2 if scale >= .7 else 1
     if kind == 'down':
-        cv2.line(frame, (x, y - 5), (x, y + 4), color, 2, cv2.LINE_AA)
-        cv2.polylines(frame, [np.array([(x - 5, y), (x, y + 5), (x + 5, y)])],
-                      False, color, 2, cv2.LINE_AA)
+        cv2.line(frame, point(0, -5), point(0, 4), color, stroke, cv2.LINE_AA)
+        cv2.polylines(frame, [np.array([point(-5, 0), point(0, 5), point(5, 0)])],
+                      False, color, stroke, cv2.LINE_AA)
     elif kind == 'fist':
-        rounded_rect(frame, x - 6, y - 4, x + 6, y + 5, 3, color, 1)
+        left, top = point(-6, -4)
+        right, bottom = point(6, 5)
+        rounded_rect(frame, left, top, right, bottom, max(1, round(3 * scale)), color, 1)
         for dx in (-3, 0, 3):
-            cv2.line(frame, (x + dx, y - 5), (x + dx, y - 1), color, 1, cv2.LINE_AA)
+            cv2.line(frame, point(dx, -5), point(dx, -1), color, 1, cv2.LINE_AA)
     else:
-        cv2.polylines(frame, [np.array([(x, y - 5), (x + 5, y), (x, y + 5), (x - 5, y)])],
+        cv2.polylines(frame, [np.array([point(0, -5), point(5, 0), point(0, 5), point(-5, 0)])],
                       True, color, 1, cv2.LINE_AA)
 
 
-def draw_note(frame, x, y, kind='tap'):
+def draw_note(frame, x, y, kind='tap', scale=1.):
     color = C[kind]
-    for height, intensity in ((30, .08), (22, .14), (15, .22)):
-        top, bottom = max(0, y - height), min(frame.shape[0], y - 10)
-        if bottom > top:
-            roi = frame[top:bottom, x - 43:x + 44]
-            cv2.addWeighted(roi, 1 - intensity, np.full_like(roi, color), intensity, 0, dst=roi)
-    for spread, intensity in ((7, .12), (4, .24)):
-        rounded_rect(frame, x - 52 - spread, y - 10 - spread,
-                     x + 52 + spread, y + 10 + spread, 10,
-                     tuple(int(v * intensity) for v in color), 2)
-    rounded_rect(frame, x - 52, y - 10, x + 52, y + 10, 10, C['background'])
-    rounded_rect(frame, x - 52, y - 10, x + 52, y + 10, 10, color, 2)
-    cv2.line(frame, (x - 37, y - 6), (x + 37, y - 6), C['text'], 1, cv2.LINE_AA)
-    icon(frame, x, y + 1, GESTURE_HELP[kind]['icon_type'], color)
+    size = lambda value: max(1, round(value * scale))
+    # Quantize light sprites to keep their cache bounded during continuous scaling.
+    light_scale = round(scale * 20) / 20
+    glow(frame, x, y, round(69 * light_scale), round(29 * light_scale), color, .60)
+    for dx in (-35, 35):
+        glow(frame, x + round(dx * scale), y - size(19),
+             round(9 * light_scale), round(25 * light_scale), color, .20)
+    rounded_rect(frame, x - size(52), y - size(10), x + size(52), y + size(10), size(10),
+                 tuple(int(v * .15) for v in color))
+    rounded_rect(frame, x - size(52), y - size(10), x + size(52), y + size(10), size(10), color, 2)
+    rounded_rect(frame, x - size(47), y - size(7), x + size(47), y + size(7), size(7),
+                 tuple(int(v * .38) for v in color), 1)
+    cv2.line(frame, (x - size(35), y - size(8)), (x + size(35), y - size(8)),
+             C['text'], 2 if scale >= .7 else 1, cv2.LINE_AA)
+    for dx in (-48, 48):
+        cv2.line(frame, (x + round(dx * scale), y - size(3)),
+                 (x + round(dx * scale), y + size(3)), C['text'], 1, cv2.LINE_AA)
+    icon(frame, x, y + 1, GESTURE_HELP[kind]['icon_type'], color, scale)
 
 
 def draw_hold_tail(frame, x, top, bottom, timestamp=0):
     top, bottom = max(74, top), min(HIT_Y, bottom)
     if bottom <= top:
         return
+    glow(frame, x, bottom, 32, 44, C['tail'], .28)
     roi = frame[top:bottom + 1, x - 17:x + 18]
     cv2.addWeighted(roi, .45, np.full_like(roi, C['tail']), .55, 0, dst=roi)
     for dx in (-17, 17):
@@ -157,14 +183,27 @@ def draw_receptors(frame, active_lane, strengths=None, *, held_lanes=(), timesta
                     color = C[kind]
                     break
         strength = strengths[lane]
-        if strength > 0:
+        glow(frame, x, HIT_Y, 76, 37, color, .18 + .65 * strength)
+        # Holographic orbit above the physical judgement pad.
+        for rx, ry in ((55, 11), (46, 7)):
+            cv2.ellipse(frame, (x, HIT_Y - 24), (rx, ry), 0, 0, 360,
+                        tuple(int(v * (.35 + .65 * strength)) for v in color), 1, cv2.LINE_AA)
+        if strength > .65:
+            for dx in (-33, -13, 12, 34):
+                height = int((20 + (dx + 33) % 23) * strength)
+                cv2.line(frame, (x + dx, HIT_Y - 23), (x + dx, HIT_Y - 23 - height),
+                         tuple(int(v * strength * .65) for v in color), 1, cv2.LINE_AA)
+        if strength > .65:
             for radius in (22, 27, 32):
                 cv2.ellipse(frame, (x, HIT_Y), (60 + radius // 3, radius), 0, 0, 360,
-                            tuple(int(v * strength * .16) for v in color), 2, cv2.LINE_AA)
+                            tuple(int(v * strength * .65) for v in color), 1, cv2.LINE_AA)
         surface = tuple(int(v * (.09 + .48 * strength)) for v in color)
         rounded_rect(frame, x - 60, HIT_Y - 18, x + 60, HIT_Y + 18, 17, surface)
         rounded_rect(frame, x - 60, HIT_Y - 18, x + 60, HIT_Y + 18, 17,
                      color if strength > .05 else C['lane'], 2)
+        if strength > .05:
+            cv2.line(frame, (x - 37, HIT_Y - 17), (x + 37, HIT_Y - 17),
+                         C['text'], 1, cv2.LINE_AA)
         rounded_rect(frame, x - 55, HIT_Y - 13, x + 55, HIT_Y + 13, 12,
                      tuple(int(v * (.25 + strength * .65)) for v in color), 1)
         ink(frame, f'{lane + 1:02}', x, HIT_Y + 9, .32,
@@ -188,15 +227,30 @@ def draw_receptors(frame, active_lane, strengths=None, *, held_lanes=(), timesta
             for index in range(particles):
                 angle = pi + index * pi / (particles - 1)
                 distance = 18 + age * (65 + index % 3 * 15)
-                cv2.circle(frame, (int(x + cos(angle) * distance), int(HIT_Y + sin(angle) * distance)),
-                           1, color, -1, cv2.LINE_AA)
+                px, py = int(x + cos(angle) * distance), int(HIT_Y + sin(angle) * distance)
+                cv2.line(frame, (px, py), (int(px - cos(angle) * 5), int(py - sin(angle) * 5)),
+                         color, 1, cv2.LINE_AA)
+                cv2.circle(frame, (px, py), 1, C['text'], -1, cv2.LINE_AA)
 
 
 def draw_hands(frame, hands, ready_hands):
+    skeleton = frame.copy()
+    for hand in hands:
+        points = hand.get('landmarks', ())
+        if len(points) != 21:
+            continue
+        for first, second in HAND_CONNECTIONS:
+            cv2.line(skeleton, points[first], points[second], C['hold'], 1, cv2.LINE_AA)
+        for index, point in enumerate(points):
+            cv2.circle(skeleton, point, 3 if index in (4, 8, 12, 16, 20) else 2,
+                       C['hold'], -1, cv2.LINE_AA)
+            cv2.circle(skeleton, point, 1, C['text'], -1, cv2.LINE_AA)
+    frame[74:458] = skeleton[74:458]
     for hand in hands:
         x, y = map(int, hand['center'])
         label, shape = hand['label'], hand['shape']
         color = C.get(label, C['text'])
+        glow(frame, x, y, 25, 25, color, .22)
         cv2.circle(frame, (x, y), 11, C['background'], 4, cv2.LINE_AA)
         if shape == 'FIST':
             cv2.circle(frame, (x, y), 7, color, -1, cv2.LINE_AA)
@@ -215,14 +269,17 @@ def draw_hands(frame, hands, ready_hands):
 
 
 def draw_hud(frame, game, hands, fps, camera_status, effects, stamp):
-    panel(frame, (8, 7, 632, 57), opacity=.78)
-    ink(frame, 'HAND BEAT', 20, 28, .53)
+    panel(frame, (8, 7, 232, 57), C['tap'], opacity=.65)
+    panel(frame, (259, 4, 381, 59), C['chord'], opacity=.63)
+    panel(frame, (408, 7, 632, 57), C['chord'], opacity=.65)
+    ink(frame, 'HAND BEAT', 20, 28, .53, C['text'], 2)
     online = camera_status == 'live'
     cv2.circle(frame, (22, 44), 3, C['hold'] if online else C['muted'], -1)
     ink(frame, 'CAM ONLINE' if online else 'CAM OFF / KEYBOARD', 31, 48, .26, C['muted'])
     ink(frame, 'COMBO', 320, 20, .27, C['muted'], centered=True)
     pulse = 1 + .15 * max(0, 1 - (stamp - effects.combo_at) / .18) if effects else 1
-    ink(frame, f'{game.combo:03}', 320, 45, .67 * pulse, C['tap'], centered=True)
+    glow(frame, 320, 39, 50, 22, C['chord'], .23)
+    ink(frame, f'{game.combo:03}', 320, 46, .72 * pulse, C['text'], 2, centered=True)
     score_label = f'{game.score:08}'
     width = cv2.getTextSize(score_label, FONT, .56, 1)[0][0]
     ink(frame, score_label, 620 - width, 31, .56)
@@ -240,12 +297,14 @@ def draw_hud(frame, game, hands, fps, camera_status, effects, stamp):
 def draw_overlay(frame, game, now, state, camera_status):
     online = camera_status == 'live'
     if state == 'ready':
-        panel(frame, (28, 97, 612, 318), C['tap'], .89)
+        panel(frame, (28, 97, 612, 318), C['tap'], .54)
+        glow(frame, 320, 133, 170, 34, C['chord'], .20)
         ink(frame, 'HAND BEAT', 320, 137, 1.03, C['text'], 2, True)
         ink(frame, 'N E O N   P U L S E', 320, 158, .35, C['tap'], centered=True)
         for index, kind in enumerate(('tap', 'hold', 'chord')):
             x = 127 + index * 193
             data = GESTURE_HELP[kind]
+            panel(frame, (x - 87, 174, x + 87, 249), C[kind], .48)
             icon(frame, x, 190, data['icon_type'], C[kind])
             ink(frame, data['display_name'], x, 216, .47, C[kind], centered=True)
             ink(frame, data['help_text'] if online else data['keyboard'], x, 239,
@@ -258,10 +317,17 @@ def draw_overlay(frame, game, now, state, camera_status):
     elif state == 'countdown':
         radius = 47 + int(((-now) % 1) * 14)
         cv2.circle(frame, (320, 208), radius, C['lane'], 1, cv2.LINE_AA)
+        glow(frame, 320, 208, 90, 90, C['chord'], .32)
+        for offset in (0, 180):
+            angle = (now * 160) % 360 + offset
+            cv2.ellipse(frame, (320, 208), (radius + 8, radius + 8), 0,
+                        angle, angle + 110, C['tap'], 2, cv2.LINE_AA)
         ink(frame, str(max(1, ceil(-now))), 320, 230, 2.15, C['text'], 3, True)
         ink(frame, 'GET READY', 320, 288, .43, C['tap'], centered=True)
     elif state == 'result':
-        panel(frame, (48, 88, 592, 395), C['chord'], .96)
+        panel(frame, (48, 88, 592, 395), C['chord'], .78)
+        glow(frame, 194, 173, 115, 30, C['tap'], .22)
+        glow(frame, 445, 173, 70, 30, C['chord'], .26)
         ink(frame, 'PERFORMANCE REPORT', 320, 119, .61, centered=True)
         ink(frame, 'FINAL SCORE', 194, 151, .30, C['muted'], centered=True)
         ink(frame, 'MAX COMBO', 445, 151, .30, C['muted'], centered=True)
@@ -285,16 +351,16 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
          *, camera_status=None, ready_hands=()):
     stamp = time.monotonic() if timestamp is None else timestamp
     frame = cv2.resize(frame, (640, 480)) if frame.shape[:2] != (480, 640) else frame
-    frame = cv2.addWeighted(frame, .45, np.full_like(frame, C['background']), .55, 0)
+    frame = portrait_background(frame)
     hands = hands if camera_status == 'live' else []
     if effects is not None:
         effects.observe(game, stamp)
+    stage_trim(frame, stamp)
     for lane in range(4):
         x = lane * 160
         if lane % 2 == 0:
             roi = frame[74:457, x:x + 160]
             cv2.addWeighted(roi, .9, np.full_like(roi, C['panel']), .1, 0, dst=roi)
-        cv2.line(frame, (x, 74), (x, 457), C['lane'], 1, cv2.LINE_AA)
         ink(frame, f'{lane + 1:02}', x + 80, 72, .28, C['muted'], centered=True)
         if camera_status != 'live':
             ink(frame, LANE_KEYS[lane], x + 80, 453, .28, C['muted'], centered=True)

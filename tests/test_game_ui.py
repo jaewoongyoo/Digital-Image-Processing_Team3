@@ -68,14 +68,19 @@ class GameUITests(unittest.TestCase):
                             dict(id=3, type='chord', lanes=[0, 3], time=4.)])
         frame = np.full((480, 640, 3), 150, dtype=np.uint8)
         before = copy.deepcopy(game.__dict__)
+        hands = [dict(label='Left', center=(110, 310), shape='OPEN',
+                      landmarks=[(100 + i * 2, 260 + i * 4) for i in range(21)])]
+        before_hands = copy.deepcopy(hands)
         for state in ('ready', 'countdown', 'playing', 'result'):
             with self.subTest(state=state):
-                rendered = draw(frame, game, -.5, state, [], 60, PadEffects(), timestamp=1.)
+                rendered = draw(frame, game, -.5, state, hands, 60, PadEffects(), timestamp=1.,
+                                camera_status='live')
                 self.assertEqual(rendered.shape, (480, 640, 3))
                 self.assertEqual(rendered.dtype, np.uint8)
                 self.assertGreater(np.std(rendered), 10)
         np.testing.assert_array_equal(frame, 150)
         self.assertEqual(game.__dict__, before)
+        self.assertEqual(hands, before_hands)
 
     def test_hand_ready_badge_requires_detector_state_and_camera(self):
         game = GameManager([])
