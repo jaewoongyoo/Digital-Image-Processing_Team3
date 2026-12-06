@@ -12,6 +12,7 @@ import numpy as np
 
 from game.game_manager import GameManager
 from interface.game_ui import PadEffects, draw, ink
+from settings import HAND_TIMING_GRACE
 
 
 def preview_landmarks(hand):
@@ -31,7 +32,7 @@ def scenes():
     notes = [dict(id=1, type='tap', lane=0, time=2.),
              dict(id=2, type='hold', lane=1, time=2.6, duration=1.1),
              dict(id=3, type='chord', lanes=[2, 3], time=3.9)]
-    game = GameManager(notes)
+    game = GameManager(notes, hand_timing_grace=HAND_TIMING_GRACE)
     hands = [dict(label='Left', center=(110, 310), shape='OPEN'),
              dict(label='Right', center=(475, 365), shape='FIST')]
     yield '01-ready', game, -3., 'ready', hands, set(), 'live'

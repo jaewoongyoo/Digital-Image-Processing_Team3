@@ -15,16 +15,16 @@ from interface.game_ui import draw, PadEffects
 from interface.song_select import select_chart
 from interface.title_screen import show as show_title
 from vision import webcam
-from settings import DISPLAY_WIDTH, DISPLAY_HEIGHT, START_CUE_SECONDS
+from settings import DISPLAY_WIDTH, DISPLAY_HEIGHT, START_CUE_SECONDS, HAND_TIMING_GRACE
 
 
-def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
+def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path, *, ar=True):
     camera = audio = None
     try:
         if not keyboard:
             try:
                 camera = cv2.VideoCapture(camera_index)
-                webcam.configure(camera)
+                webcam.configure(camera, ar=ar)
             except (ImportError, RuntimeError, cv2.error) as exc:
                 print(f'Hand Beat camera: {exc}', file=sys.stderr)
                 if camera is not None:
@@ -69,7 +69,8 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
 
 
 def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_start=False):
-    game, detector = GameManager(notes), HandMotionDetector()
+    hand_grace = HAND_TIMING_GRACE if camera is not None else 0.
+    game, detector = GameManager(notes, hand_timing_grace=hand_grace), HandMotionDetector()
     state, start, previous = 'ready', 0.0, time.monotonic()
     if auto_start:
         state, start = 'countdown', previous + 3
@@ -93,7 +94,7 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
             frame = blank
         if controls.reset:
             audio.stop()
-            game, detector = GameManager(notes), HandMotionDetector()
+            game, detector = GameManager(notes, hand_timing_grace=hand_grace), HandMotionDetector()
             effects.clear()
             state = 'ready'
         if controls.begin and state == 'ready':

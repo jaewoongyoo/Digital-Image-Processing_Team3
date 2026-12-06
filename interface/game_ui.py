@@ -9,7 +9,8 @@ from gesture.gesture_detector import hand_lane
 from interface.ui_theme import COLORS as C, GESTURE_HELP, LANE_KEYS, NOTE_HORIZON_Y
 from interface.ui_lighting import glow, portrait_background, stage_trim
 from interface.note_motion import note_scale, project_note, project_x
-from settings import FIST_ZONE_TOP, HIT_Y, RESET_Y
+from interface.virtual_hands import draw_virtual_hand
+from settings import FIST_ZONE_TOP, HIT_Y, RESET_Y, TAP_INPUT_Y
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 HAND_CONNECTIONS = ((0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7),
@@ -279,6 +280,9 @@ def draw_receptors(frame, active_lane, strengths=None, *, held_lanes=(), timesta
 def draw_hands(frame, hands, ready_hands):
     skeleton = frame.copy()
     for hand in hands:
+        if hand.get('avatar', False):
+            draw_virtual_hand(skeleton, hand)
+            continue
         points = hand.get('landmarks', ())
         if len(points) != 21:
             continue
@@ -334,6 +338,9 @@ def draw_hud(frame, game, hands, fps, camera_status, effects, stamp):
     width = cv2.getTextSize(status, FONT, .26, 1)[0][0]
     ink(frame, status, 620 - width, 48, .26, C['muted'])
     ink(frame, 'R RESET / ESC EXIT', 14, 470, .27, C['muted'])
+    if online and game.hand_timing_grace > 0:
+        ink(frame, f'HAND ASSIST +{game.hand_timing_grace * 1000:.0f}ms', 255, 470,
+            .27, C['tap'])
     ink(frame, f'{fps:.0f} FPS', 580, 470, .27, C['muted'])
 
 
@@ -354,7 +361,7 @@ def draw_overlay(frame, game, now, state, camera_status):
                 .28, C['muted'], centered=True)
         panel(frame, (218, 260, 422, 290), C['tap'])
         ink(frame, 'SPACE  /  START', 320, 280, .44, centered=True)
-        ink(frame, 'Keep HOLD; use the other hand for HIT.' if online else
+        ink(frame, 'TIME: lower pads   /   HANDS: cyan input line' if online else
             'D / F / J / K  -  click Keyboard input to focus',
             320, 307, .30, C['muted'], centered=True)
     elif state == 'countdown':
@@ -405,10 +412,16 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
             .28, C['muted'], centered=True)
         if camera_status != 'live':
             ink(frame, LANE_KEYS[lane], x + 80, 453, .28, C['muted'], centered=True)
-    for x in range(project_x(0, RESET_Y), project_x(640, RESET_Y), 16):
+    # Physical gesture guides use camera X coordinates, independent of the
+    # perspective note track. Notes still reach the lower pads at song time.
+    for x in range(0, 640, 16):
         cv2.line(frame, (x, RESET_Y), (x + 7, RESET_Y), (78, 43, 49), 3, cv2.LINE_AA)
         cv2.line(frame, (x, RESET_Y), (x + 7, RESET_Y), C['muted'], 1)
     ink(frame, 'READY', project_x(640, RESET_Y) - 45, RESET_Y - 6, .25, C['muted'])
+    if camera_status == 'live':
+        for x in range(0, 640, 160):
+            cv2.line(frame, (x + 5, TAP_INPUT_Y), (x + 155, TAP_INPUT_Y), C['tap'], 1, cv2.LINE_AA)
+        ink(frame, 'TAP INPUT', 8, TAP_INPUT_Y - 4, .25, C['tap'])
     cv2.line(frame, (project_x(0, FIST_ZONE_TOP), FIST_ZONE_TOP),
              (project_x(640, FIST_ZONE_TOP), FIST_ZONE_TOP), C['lane'], 1)
     active_lane = game.active['lane'] if game.active is not None else None

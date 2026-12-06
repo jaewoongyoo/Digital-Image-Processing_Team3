@@ -11,6 +11,8 @@ def main(keyboard=False, *, keyboard_test=False):
         parser.add_argument('--keyboard', action='store_true', default=keyboard,
                             help='Use keyboard simulation instead of webcam')
         parser.add_argument('--camera', type=int, default=0, help='Webcam device index (default: 0)')
+        parser.add_argument('--no-ar', action='store_true',
+                            help='Show the raw camera instead of AR compositing')
         parser.add_argument('--calibrate', action='store_true',
                             help='Tap along to the demo and save a sync offset')
     parser.add_argument('--chart', type=Path, default=ROOT / 'charts/test_music.json')
@@ -37,7 +39,8 @@ def main(keyboard=False, *, keyboard_test=False):
 
     from game.session import run
 
-    return run(args.chart, args.keyboard, args.camera, offset, demo_path)
+    options = {'ar': False} if args.no_ar else {}
+    return run(args.chart, args.keyboard, args.camera, offset, demo_path, **options)
 
 
 if __name__ == '__main__':

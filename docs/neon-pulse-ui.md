@@ -1,6 +1,134 @@
 # NEON PULSE UI
 
+## Main-only AR (2026-12-06)
+
+`main.py` now opts into AR by default; `--no-ar` retains raw-camera game play.
+`tools.preview_gestures` and direct `HandShapeTracker.process()` callers remain
+raw-camera/landmark diagnostics. `webcam.configure()` defaults to `ar=False`;
+the main session explicitly passes `ar=True`. Keyboard mode loads neither model.
+
+The camera pipeline recognizes hands on clean mirrored 640x480 pixels first.
+The main-only compositor uses the bundled MediaPipe Selfie Segmentation landscape
+model at a 320x240 input, then resizes its mask to logical coordinates. Person
+pixels are alpha-composited over a cached procedural cyan/violet neon stage.
+This is person matting intended for upper-body webcam framing; the bottom of
+the torso dissolves into the floor. It does not locate shoulders/hips or promise
+an anatomical waist crop. Reference:
+[MediaPipe Selfie Segmentation](https://chuoling.github.io/mediapipe/solutions/selfie_segmentation.html).
+
+The real hand silhouette is removed using a padded hull of the observed 21
+landmarks. Short-lived removal masks persist for 150ms during detection loss,
+but no stale avatar is rendered. `interface/virtual_hands.py` draws solid neon
+armor on articulated finger segments and palm plates at original camera X/Y.
+The UI uses avatar metadata only for AR observations; raw mode keeps the existing
+joint skeleton. Hand labels, shapes, readiness, input lanes and timing are never
+recomputed by the compositor. No foreground camera images are written to disk.
+
+Segmentation failure logs its reason and disables AR while preserving the live
+camera and hand-input path. `webcam.close()` releases both the tracking and
+segmentation resources; raw diagnostics do not construct the latter at all.
+
+Verification: 100 tests pass, including background replacement, retained person
+pixels, removal/expiry of real-hand masks, nonmutation of input coordinates,
+raw/AR routing, model failure fallback, resource cleanup and virtual-hand drawing.
+The actual hand and segmentation models also processed eight blank frames in
+the ASCII-path Python 3.12 environment. Warm median for tracking+AR was 49.2ms
+on those frames, excluding camera capture, UI and display. This is not a live
+recognition-accuracy or full-session FPS measurement.
+
+For reproducible visual QA without filming anyone:
+
+```powershell
+python -m tools.render_ar_preview --output PATH_TO_AR_PREVIEWS
+```
+
+The four source/matte/play/ready scenes are explicitly labeled synthetic fixtures.
+Manual camera checks should cover hair/shoulder edges, flat-palm strokes, fists,
+tracking loss, clothes similar to the room, and frame timing with AR enabled.
+
+## Hand-play comfort (2026-12-06)
+
+This section supersedes the earlier physical TAP geometry and timing guidance.
+Visual note arrivals remain at y=425. Physical hand strokes now finish at the
+full-width cyan `TAP INPUT` line at y=365, with readiness still above y=345.
+Camera markers/lines stay in camera coordinates rather than perspective space.
+The 60px higher threshold leaves 115px below it in the camera image, reducing
+the need to throw a hand off the bottom edge. HOLD can stay in its existing
+y=350..479 region, including near the new input line.
+
+When a session has a successfully initialized camera, `HAND_TIMING_GRACE=.10`
+adds 100ms to both sides of the hand-only GOOD window (now ±300ms). Pending
+notes remain hittable until +300ms instead of being marked MISS at +200ms before
+the late gesture is processed. PERFECT remains ±100ms. Camera CHORD pairing
+allows 160ms; keyboard pairing remains 100ms. This is a bounded timing window,
+not an automatic input replay or a queue that awards points without a new hit.
+
+Keyboard hits remain limited to ±200ms even in camera sessions. In a camera
+session the shared MISS deadline waits for hand grace, but this cannot make a
+late keyboard hit succeed. Keyboard-only/fallback sessions retain the old
+deadline. HOLD start gets hand grace, but its scheduled end, release/loss rules,
+and deferred score stay unchanged; a HOLD already past its end cannot start.
+Input source, lane, kind and distinct-hand checks are still required.
+
+The waiting screen distinguishes note timing at the lower pads from physical
+hand motion at the upper cyan line. The HUD shows the enabled hand assist.
+`tools.preview_gestures` uses the same higher line. Check short comfortable
+strokes and late/early hits interactively; settings are tuning defaults rather
+than measured device-latency compensation.
+
+Regression tests cover higher-line strikes without reaching pads, rearming,
+HOLD near the new line, ±300ms boundaries, keyboard isolation, wrong input types,
+CHORD pairing, unchanged HOLD completion/loss, and the session update-before-hit
+path that previously marked a late gesture MISS too soon.
+
+## Gesture stabilization (2026-12-06)
+
+The game now uses the pose policy from changook's `test_hand_shape.py`, commit
+`26d912e`, with additional stabilization. Its 2D pose thresholds were carried
+over first; the active policy now prefers world-space 3D joint distances.
+FIST entry/retention thresholds differ, rapid downstrokes block new FIST entry,
+and entry/release confirmation uses 60ms/100ms rather than frame counts.
+An initially closed hand remains UNKNOWN until confirmed; it never fabricates
+an OPEN-to-FIST edge to start a hold. Release filtering adds up to 100ms plus
+sample time before the game observes an open hand; this is an input tradeoff,
+not an extension to the game's 200ms tracking-loss grace.
+
+`vision/hand_identity.py` matches up to two detections to short-lived trajectory
+slots. Model handedness is an acquisition hint and weak tie breaker, not a
+per-frame hand ID. Slots still use Left/Right to preserve the existing game/UI
+contracts. Reordered observations, both model labels being identical, and label
+flips can preserve distinct identities. Ambiguous overlaps are withheld instead
+of moving a live HOLD to the other hand. Missing observations never report a
+held fist; slots expire after 200ms. Full occlusions and abrupt crossings can
+still lose identity and need device testing.
+
+HIT keeps the ready/pad lines and 240px/s threshold but uses the peak downward
+speed in the last 120ms, allowing natural deceleration at the pad. Upward motion
+clears the recent stroke. Observations over 150ms apart cannot produce a HIT;
+short detection gaps can retain readiness. Repeated hits still require rearming.
+Note times, lane geometry, score windows, HOLD scoring and CHORD pairing remain
+owned by the existing game manager.
+
+`tools.preview_gestures` uses the same webcam and input path as the game, showing
+the stable slot and, when different, the model's raw handedness. Validate with:
+
+```powershell
+& "$env:USERPROFILE\.venvs\handbeat312\Scripts\python.exe" -m tools.preview_gestures
+```
+
+Automated checks cover pose/label flicker through the camera-output-to-score
+pipeline, genuine hold entry/completion, short/long tracking loss, time behavior
+at 15/30/60 FPS, two-hand identity crossing/reordering, and ambiguous overlaps.
+Synthetic tests and blank-frame MediaPipe smoke checks are not a measurement
+of live recognition accuracy; verify flat-palm strikes and holds with the camera.
+
 ## Song-menu integration
+
+The subsequent sync also preserves the seven remote hand-stability, camera-only
+timing-grace and AR commits through `2d87dc2`. The combined menu runner accepts
+`--no-ar`, retains AR startup/fallback and resource cleanup, and initializes
+camera timing grace on both first play and reset. All 105 combined tests pass;
+the four synthetic AR scenes were regenerated with the merged renderer.
 
 Merged the incoming title screen, song preview/selection, difficulty selection,
 music library and separate Pygame keyboard test with the neon gameplay renderer.

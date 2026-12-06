@@ -43,9 +43,11 @@ class CoreTests(unittest.TestCase):
         right = dict(label='Right', center=(560, 300), shape='OPEN')
         detector.update([left, right], 0.0)
         self.assertEqual(detector.update([dict(left, center=(80, 440)),
-                                          dict(right, center=(560, 415))], 0.1),
+                                          dict(right, center=(560, 355))], 0.1),
                          ([('tap', 0, 'Left')], {}))
-        self.assertEqual(detector.update([dict(right, center=(560, 430))], 0.2), ([], {}))
+        # The right hand's recent fast descent still counts if it slows at the pad.
+        self.assertEqual(detector.update([dict(right, center=(560, 430))], 0.2),
+                         ([('tap', 3, 'Right')], {}))
         detector.update([right], 0.3)
         self.assertEqual(detector.update([dict(right, center=(560, 440))], 0.4),
                          ([('tap', 3, 'Right')], {}))
