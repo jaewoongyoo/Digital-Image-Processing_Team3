@@ -17,7 +17,7 @@ from vision import webcam
 from settings import DISPLAY_WIDTH, DISPLAY_HEIGHT, HAND_TIMING_GRACE
 
 
-def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
+def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path, *, ar=True):
     camera = audio = None
     try:
         chart = load_chart(chart_path)
@@ -27,7 +27,7 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
         if not keyboard:
             try:
                 camera = cv2.VideoCapture(camera_index)
-                webcam.configure(camera)
+                webcam.configure(camera, ar=ar)
             except (ImportError, RuntimeError, cv2.error) as exc:
                 print(f'Hand Beat camera: {exc}', file=sys.stderr)
                 if camera is not None:

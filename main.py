@@ -9,6 +9,8 @@ def main():
     parser = argparse.ArgumentParser(description='Hand Beat prototype')
     parser.add_argument('--keyboard', action='store_true', help='Use keyboard simulation instead of webcam')
     parser.add_argument('--camera', type=int, default=0, help='Webcam device index (default: 0)')
+    parser.add_argument('--no-ar', action='store_true',
+                        help='Show the raw camera and landmarks instead of AR compositing')
     parser.add_argument('--chart', type=Path, default=ROOT / 'charts/test_music.json')
     parser.add_argument('--audio-offset-ms', type=float,
                         help='Override saved calibration. Positive values delay the chart clock '
@@ -30,7 +32,8 @@ def main():
     offset = args.audio_offset_ms
     if offset is None:
         offset = load_offset(profile)
-    return run(args.chart, args.keyboard, args.camera, offset, demo_path)
+    options = {'ar': False} if args.no_ar else {}
+    return run(args.chart, args.keyboard, args.camera, offset, demo_path, **options)
 
 
 if __name__ == '__main__':

@@ -9,6 +9,7 @@ from gesture.gesture_detector import hand_lane
 from interface.ui_theme import COLORS as C, GESTURE_HELP, LANE_KEYS, NOTE_HORIZON_Y
 from interface.ui_lighting import glow, portrait_background, stage_trim
 from interface.note_motion import note_scale, project_note, project_x
+from interface.virtual_hands import draw_virtual_hand
 from settings import FIST_ZONE_TOP, HIT_Y, RESET_Y, TAP_INPUT_Y
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
@@ -279,6 +280,9 @@ def draw_receptors(frame, active_lane, strengths=None, *, held_lanes=(), timesta
 def draw_hands(frame, hands, ready_hands):
     skeleton = frame.copy()
     for hand in hands:
+        if hand.get('avatar', False):
+            draw_virtual_hand(skeleton, hand)
+            continue
         points = hand.get('landmarks', ())
         if len(points) != 21:
             continue
