@@ -16,7 +16,7 @@ class SyncOffsetTests(unittest.TestCase):
                 with patch('sys.argv', ['main.py']):
                     self.assertEqual(main(), 0)
                 run.assert_called_once_with(
-                    root / 'charts/test_music.json', False, 0, 0.0, root / 'assets/demo.wav',
+                    root / 'charts/test_music.json', False, 0, 0.0, root / 'music/demo.wav',
                 )
 
                 samples = {}
@@ -29,7 +29,7 @@ class SyncOffsetTests(unittest.TestCase):
                         run.reset_mock()
                         self.assertEqual(main(), 0)
                         run.assert_called_once_with(
-                            root / 'charts/test_music.json', True, 0, expected, root / 'assets/demo.wav',
+                            root / 'charts/test_music.json', True, 0, expected, root / 'music/demo.wav',
                         )
 
     def test_calibrate_routes_to_keyboard_sync_tool(self):
@@ -39,7 +39,7 @@ class SyncOffsetTests(unittest.TestCase):
                  patch('interface.calibration.run_calibration', return_value=0) as calibrate, \
                  patch('game.session.run') as run:
                 self.assertEqual(main(), 0)
-            calibrate.assert_called_once_with(root / 'assets/demo.wav', root / '.sync-calibration.json')
+            calibrate.assert_called_once_with(root / 'music/demo.wav', root / '.sync-calibration.json')
             run.assert_not_called()
 
 

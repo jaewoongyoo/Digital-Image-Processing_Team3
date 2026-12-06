@@ -1,6 +1,6 @@
 {
   "title": "Hand Beat - Original Demo 120 BPM",
-  "audio": "../assets/demo.wav",
+  "audio": "../music/demo.wav",
   "notes": [
     {"id": 1, "type": "tap", "lane": 0, "time": 2.0},
     {"id": 2, "type": "tap", "lane": 1, "time": 3.0},
