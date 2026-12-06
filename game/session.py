@@ -14,7 +14,7 @@ from interface import keyboard_input
 from interface.audio_manager import AudioManager, create_demo
 from interface.game_ui import draw, PadEffects
 from vision import webcam
-from settings import DISPLAY_WIDTH, DISPLAY_HEIGHT
+from settings import DISPLAY_WIDTH, DISPLAY_HEIGHT, HAND_TIMING_GRACE
 
 
 def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
@@ -53,7 +53,8 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
 
 
 def play(notes, audio, camera, audio_offset, *, camera_requested=False):
-    game, detector = GameManager(notes), HandMotionDetector()
+    hand_grace = HAND_TIMING_GRACE if camera is not None else 0.
+    game, detector = GameManager(notes, hand_timing_grace=hand_grace), HandMotionDetector()
     state, start, previous = 'ready', 0.0, time.monotonic()
     effects = PadEffects()
     blank = np.zeros((480, 640, 3), dtype=np.uint8)
@@ -74,7 +75,7 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False):
             frame = blank
         if controls.reset:
             audio.stop()
-            game, detector = GameManager(notes), HandMotionDetector()
+            game, detector = GameManager(notes, hand_timing_grace=hand_grace), HandMotionDetector()
             effects.clear()
             state = 'ready'
         if controls.begin and state == 'ready':

@@ -1,5 +1,40 @@
 # NEON PULSE UI
 
+## Hand-play comfort (2026-12-06)
+
+This section supersedes the earlier physical TAP geometry and timing guidance.
+Visual note arrivals remain at y=425. Physical hand strokes now finish at the
+full-width cyan `TAP INPUT` line at y=365, with readiness still above y=345.
+Camera markers/lines stay in camera coordinates rather than perspective space.
+The 60px higher threshold leaves 115px below it in the camera image, reducing
+the need to throw a hand off the bottom edge. HOLD can stay in its existing
+y=350..479 region, including near the new input line.
+
+When a session has a successfully initialized camera, `HAND_TIMING_GRACE=.10`
+adds 100ms to both sides of the hand-only GOOD window (now ±300ms). Pending
+notes remain hittable until +300ms instead of being marked MISS at +200ms before
+the late gesture is processed. PERFECT remains ±100ms. Camera CHORD pairing
+allows 160ms; keyboard pairing remains 100ms. This is a bounded timing window,
+not an automatic input replay or a queue that awards points without a new hit.
+
+Keyboard hits remain limited to ±200ms even in camera sessions. In a camera
+session the shared MISS deadline waits for hand grace, but this cannot make a
+late keyboard hit succeed. Keyboard-only/fallback sessions retain the old
+deadline. HOLD start gets hand grace, but its scheduled end, release/loss rules,
+and deferred score stay unchanged; a HOLD already past its end cannot start.
+Input source, lane, kind and distinct-hand checks are still required.
+
+The waiting screen distinguishes note timing at the lower pads from physical
+hand motion at the upper cyan line. The HUD shows the enabled hand assist.
+`tools.preview_gestures` uses the same higher line. Check short comfortable
+strokes and late/early hits interactively; settings are tuning defaults rather
+than measured device-latency compensation.
+
+Regression tests cover higher-line strikes without reaching pads, rearming,
+HOLD near the new line, ±300ms boundaries, keyboard isolation, wrong input types,
+CHORD pairing, unchanged HOLD completion/loss, and the session update-before-hit
+path that previously marked a late gesture MISS too soon.
+
 ## Gesture stabilization (2026-12-06)
 
 The game now uses the pose policy from changook's `test_hand_shape.py`, commit

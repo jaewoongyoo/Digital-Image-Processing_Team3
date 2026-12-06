@@ -334,6 +334,9 @@ def draw_hud(frame, game, hands, fps, camera_status, effects, stamp):
     width = cv2.getTextSize(status, FONT, .26, 1)[0][0]
     ink(frame, status, 620 - width, 48, .26, C['muted'])
     ink(frame, 'R RESET / ESC EXIT', 14, 470, .27, C['muted'])
+    if online and game.hand_timing_grace > 0:
+        ink(frame, f'HAND ASSIST +{game.hand_timing_grace * 1000:.0f}ms', 255, 470,
+            .27, C['tap'])
     ink(frame, f'{fps:.0f} FPS', 580, 470, .27, C['muted'])
 
 
@@ -354,7 +357,7 @@ def draw_overlay(frame, game, now, state, camera_status):
                 .28, C['muted'], centered=True)
         panel(frame, (218, 260, 422, 290), C['tap'])
         ink(frame, 'SPACE  /  START', 320, 280, .44, centered=True)
-        ink(frame, 'Strike the cyan line; no need to reach the lower pads.' if online else
+        ink(frame, 'TIME: lower pads   /   HANDS: cyan input line' if online else
             'D / F / J / K  -  click Keyboard input to focus',
             320, 307, .30, C['muted'], centered=True)
     elif state == 'countdown':
