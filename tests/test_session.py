@@ -154,7 +154,8 @@ class SessionTests(unittest.TestCase):
         before_hit = show.call_args_list[2].args[1]
         during_hold = show.call_args_list[3].args[1]
         self.assertGreater(int(during_hold[HIT_Y - 4, 400, 0]), int(before_hit[HIT_Y - 4, 400, 0]))
-        self.assertEqual(int(during_hold[HIT_Y - 4, 240, 0]), int(before_hit[HIT_Y - 4, 240, 0]))
+        # Sample the sustained pad outside the moving, perspective HOLD ribbon.
+        self.assertEqual(int(during_hold[HIT_Y - 4, 215, 0]), int(before_hit[HIT_Y - 4, 215, 0]))
 
     def test_camera_hold_cannot_be_transferred_between_hands(self):
         notes = [dict(id=1, type='hold', lane=1, time=0., duration=0.3)]

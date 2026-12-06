@@ -1,5 +1,49 @@
 # NEON PULSE UI
 
+## Shared track perspective
+
+The lane deck now uses the same depth projection as note size: its 640px width
+at the judgement line narrows to 256px at the top. Lane dividers, lane tint,
+moving rail lights, top labels, preparation guides, all note centers and CHORD
+connectors follow that projection. HOLD energy bodies slant and taper toward
+the projected head instead of hanging vertically beside it.
+
+The four receptors remain at x=80/240/400/560, y=425. Below them the deck stays
+full width. Actual camera landmarks and gesture coordinates are not warped;
+the detection boundaries and timing remain unchanged. This supersedes the
+reference document's original parallel-track design at the user's request.
+
+Validation: 47 tests pass. Added checks keep scaled notes inside each projected
+lane, confirm exact pad alignment and verify the HOLD core follows its slanted
+path. The sustained-pad test samples outside the moving HOLD ribbon. Refreshed
+the animated motion study and nine scene previews in `.design-preview/perspective-track/`;
+the four approach stages and active HOLD screen were visually inspected.
+
+## Accelerating note approach
+
+Notes now grow from 40% size at y=74 to full size at y=425, following a quadratic
+approach that increases velocity toward the pad (about 81px/s at entry and
+279px/s on arrival). The previous top-to-pad travel interval of 1.95 seconds
+is preserved, and each note still reaches the pad at its exact chart timestamp.
+This replaces the former constant 180px/s visual movement; audio, gesture speed
+thresholds, scoring and judgement windows are unchanged.
+
+HIT, HOLD heads, HOLD end times and both CHORD endpoints share the projection in
+`interface/note_motion.py`. HOLD bodies taper with depth and remain attached to
+their heads; an active HOLD stays anchored to its pad until its scheduled end.
+Pad positions remain unchanged. Size and acceleration
+are configured in `interface/ui_theme.py`. Late pending notes continue downward;
+distant future notes stay above the visible field.
+
+Validation: 45 tests pass, including monotonic acceleration/scale, exact arrival,
+late/future clipping, shared three-type projection and active HOLD end alignment.
+Nine scene previews were regenerated at both supported sizes. Generate an
+animated synthetic motion study with:
+
+```powershell
+.venv312\Scripts\python.exe -m tools.preview_note_motion --output .design-preview/note-motion
+```
+
 ## Input feedback
 
 Detected keyboard presses and hand actions now light their pad even when no note
@@ -49,14 +93,15 @@ excluding camera, tracking, audio and display; it is not a live FPS claim.
 
 Implements the supplied `HandBeat_Final_UI_Design.md` and the visual direction
 of `assets.zip` (primarily `02-holographic.png` and `4.png`). Reference images
-are mood boards: the actual game keeps four parallel lanes and its 4:3 space.
+are mood boards: the actual game keeps four lanes and its 4:3 space, now with
+the shared track perspective described above.
 The ZIP and reference images are not runtime dependencies.
 
 ## Implementation
 
 - Logical canvas: 640x480; existing resizable 960x720 window remains unchanged.
 - Lane centers: 80/240/400/560; ready line: 345; hold region: 350..479;
-  judgement line: 425; notes: 180 pixels per song second.
+  judgement line: 425; notes accelerate over the original 1.95-second approach.
 - Cyan HIT capsules, green HOLD heads with yellow energy tails, purple CHORD
   diamonds/capsules with a persistent connector and first-hit `1/2` indicator.
 - Dimmed live camera, translucent score/combo HUD, handedness badges, detector

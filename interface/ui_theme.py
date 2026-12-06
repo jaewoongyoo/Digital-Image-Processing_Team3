@@ -1,4 +1,5 @@
 """NEON PULSE presentation tokens; gesture help is replaceable independently."""
+from settings import HIT_Y
 
 
 def bgr(hex_color):
@@ -23,4 +24,8 @@ GESTURE_HELP = {
 }
 
 LANE_KEYS = ('D', 'F', 'J', 'K')
-NOTE_SPEED = 180
+# Keep the previous top-to-pad travel time, then accelerate within that interval.
+NOTE_HORIZON_Y = 74
+NOTE_APPROACH_SECONDS = (HIT_Y - NOTE_HORIZON_Y) / 180
+NOTE_ACCELERATION = .55
+NOTE_FAR_SCALE = .40

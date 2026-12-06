@@ -6,8 +6,9 @@ import cv2
 import numpy as np
 
 from gesture.gesture_detector import hand_lane
-from interface.ui_theme import COLORS as C, GESTURE_HELP, LANE_KEYS, NOTE_SPEED
+from interface.ui_theme import COLORS as C, GESTURE_HELP, LANE_KEYS, NOTE_HORIZON_Y
 from interface.ui_lighting import glow, portrait_background, stage_trim
+from interface.note_motion import note_scale, project_note, project_x
 from settings import FIST_ZONE_TOP, HIT_Y, RESET_Y
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
@@ -15,7 +16,6 @@ HAND_CONNECTIONS = ((0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7),
                     (7, 8), (5, 9), (9, 10), (10, 11), (11, 12), (9, 13),
                     (13, 14), (14, 15), (15, 16), (13, 17), (0, 17),
                     (17, 18), (18, 19), (19, 20))
-
 
 
 def ink(frame, label, x, y, scale=.4, color=None, thickness=1, centered=False):
@@ -111,17 +111,30 @@ def draw_note(frame, x, y, kind='tap', scale=1.):
 
 
 def draw_hold_tail(frame, x, top, bottom, timestamp=0):
-    top, bottom = max(74, top), min(HIT_Y, bottom)
+    top, bottom = max(NOTE_HORIZON_Y, top), min(HIT_Y, bottom)
     if bottom <= top:
         return
-    glow(frame, x, bottom, 32, 44, C['tail'], .28)
-    roi = frame[top:bottom + 1, x - 17:x + 18]
-    cv2.addWeighted(roi, .45, np.full_like(roi, C['tail']), .55, 0, dst=roi)
-    for dx in (-17, 17):
-        cv2.line(frame, (x + dx, top), (x + dx, bottom), C['tail'], 1, cv2.LINE_AA)
-    cv2.line(frame, (x, top), (x, bottom), C['text'], 1, cv2.LINE_AA)
+    top_x, bottom_x = project_x(x, top), project_x(x, bottom)
+    glow(frame, bottom_x, bottom, 32, 44, C['tail'], .28)
+    widths = [max(2, round(17 * note_scale(y))) for y in (top, bottom)]
+    points = np.array([(top_x - widths[0], top), (top_x + widths[0], top),
+                       (bottom_x + widths[1], bottom), (bottom_x - widths[1], bottom)])
+    left = max(0, min(top_x, bottom_x) - 19)
+    right = min(frame.shape[1], max(top_x, bottom_x) + 20)
+    roi = frame[top:bottom + 1, left:right]
+    energy = roi.copy()
+    local = points - np.array([left, top])
+    cv2.fillConvexPoly(energy, local, C['tail'], cv2.LINE_AA)
+    cv2.addWeighted(roi, .45, energy, .55, 0, dst=roi)
+    cv2.polylines(frame, [points], True, C['tail'], 1, cv2.LINE_AA)
+    cv2.line(frame, (top_x, top), (bottom_x, bottom), C['tail'], 3, cv2.LINE_AA)
+    cv2.line(frame, (top_x, top), (bottom_x, bottom), C['text'], 1, cv2.LINE_AA)
     for y in range(top + int(timestamp * 75) % 24, bottom, 24):
-        cv2.line(frame, (x - 10, y), (x + 10, y), C['tail'], 2, cv2.LINE_AA)
+        width = max(2, round(9 * note_scale(y)))
+        center = project_x(x, y)
+        cv2.polylines(frame, [np.array([(center - width, y - 3), (center, y + 2), (center + width, y - 3)])],
+                      False, C['tail'], 1, cv2.LINE_AA)
+        cv2.circle(frame, (center + (-width if y % 48 < 24 else width), y), 1, C['text'], -1)
 
 
 class PadEffects:
@@ -367,24 +380,25 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
     stage_trim(frame, stamp)
     for lane in range(4):
         x = lane * 160
-        if lane % 2 == 0:
-            roi = frame[74:457, x:x + 160]
-            cv2.addWeighted(roi, .9, np.full_like(roi, C['panel']), .1, 0, dst=roi)
-        ink(frame, f'{lane + 1:02}', x + 80, 72, .28, C['muted'], centered=True)
+        ink(frame, f'{lane + 1:02}', project_x(x + 80, NOTE_HORIZON_Y), 70,
+            .28, C['muted'], centered=True)
         if camera_status != 'live':
             ink(frame, LANE_KEYS[lane], x + 80, 453, .28, C['muted'], centered=True)
-    for x in range(0, 640, 16):
+    for x in range(project_x(0, RESET_Y), project_x(640, RESET_Y), 16):
+        cv2.line(frame, (x, RESET_Y), (x + 7, RESET_Y), (78, 43, 49), 3, cv2.LINE_AA)
         cv2.line(frame, (x, RESET_Y), (x + 7, RESET_Y), C['muted'], 1)
-    ink(frame, 'READY', 592, RESET_Y - 6, .25, C['muted'])
-    cv2.line(frame, (0, FIST_ZONE_TOP), (639, FIST_ZONE_TOP), C['lane'], 1)
+    ink(frame, 'READY', project_x(640, RESET_Y) - 45, RESET_Y - 6, .25, C['muted'])
+    cv2.line(frame, (project_x(0, FIST_ZONE_TOP), FIST_ZONE_TOP),
+             (project_x(640, FIST_ZONE_TOP), FIST_ZONE_TOP), C['lane'], 1)
     active_lane = game.active['lane'] if game.active is not None else None
     if active_lane is not None:
         x = active_lane * 160
         tracking = active_lane not in held_lanes
         color = C['tail'] if tracking else C['hold']
         for y in range(FIST_ZONE_TOP, 480, 12 if tracking else 1):
-            cv2.line(frame, (x + 2, y), (x + 2, min(y + 5, 479)), color, 1)
-            cv2.line(frame, (x + 157, y), (x + 157, min(y + 5, 479)), color, 1)
+            end_y = min(y + 5, 479)
+            for edge in (x + 2, x + 157):
+                cv2.line(frame, (project_x(edge, y), y), (project_x(edge, end_y), end_y), color, 1)
     strengths = effects.strengths(stamp, held_lanes, input_lanes) if effects else None
     draw_receptors(frame, active_lane, strengths, held_lanes=held_lanes,
                    timestamp=stamp, effects=effects, draw_bursts=False)
@@ -393,15 +407,17 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
         for note in game.notes:
             if note['state'] not in ('pending', 'holding'):
                 continue
-            y = int(HIT_Y - NOTE_SPEED * (note['time'] - now))
+            projected_y, scale = project_note(note['time'] - now)
+            y = round(projected_y)
             kind = note['type']
             if kind == 'chord':
-                if 64 <= y <= 490:
-                    first, second = [lane * 160 + 80 for lane in note['lanes']]
-                    cv2.line(note_layer, (first, y), (second, y), C['chord'], 4, cv2.LINE_AA)
+                if NOTE_HORIZON_Y <= y <= 490:
+                    first, second = [project_x(lane * 160 + 80, projected_y) for lane in note['lanes']]
+                    cv2.line(note_layer, (first, y), (second, y), (85, 40, 60), max(3, round(9 * scale)), cv2.LINE_AA)
+                    cv2.line(note_layer, (first, y), (second, y), C['chord'], max(1, round(4 * scale)), cv2.LINE_AA)
                     cv2.line(note_layer, (first, y), (second, y), C['text'], 1, cv2.LINE_AA)
                     for x in (first, second):
-                        draw_note(note_layer, x, y, kind)
+                        draw_note(note_layer, x, y, kind, scale)
                     if note['id'] in game.pending_chord_ids:
                         ink(note_layer, '1/2', (first + second) // 2, y - 8,
                             .32, C['chord'], centered=True)
@@ -411,15 +427,15 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
             if holding:
                 y = HIT_Y
             if kind == 'hold':
-                end_y = int(HIT_Y - NOTE_SPEED * (note['time'] + note['duration'] - now))
+                end_y = round(project_note(note['time'] + note['duration'] - now)[0])
                 draw_hold_tail(note_layer, x, end_y, y, stamp)
-            if not holding and 64 <= y <= 490:
-                draw_note(note_layer, x, y, kind)
+            if not holding and NOTE_HORIZON_Y <= y <= 490:
+                draw_note(note_layer, project_x(x, projected_y), y, kind, scale)
         frame[74:458] = note_layer[74:458]
     draw_receptors(frame, active_lane, timestamp=stamp, effects=effects, draw_base=False)
     if active_lane is not None:
         tracking = active_lane not in held_lanes
-        ink(frame, 'TRACKING...' if tracking else 'HOLDING', active_lane * 160 + 80, 395,
+        ink(frame, 'TRACKING...' if tracking else 'HOLDING', project_x(active_lane * 160 + 80, 395), 395,
             .30, C['tail'] if tracking else C['hold'], centered=True)
     draw_hud(frame, game, hands, fps, camera_status, effects, stamp)
     if state == 'playing' and effects and stamp - effects.verdict_at < .45:

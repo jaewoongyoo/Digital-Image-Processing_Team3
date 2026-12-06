@@ -4,7 +4,9 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
-from interface.ui_theme import COLORS as C
+from interface.ui_theme import COLORS as C, NOTE_HORIZON_Y
+from interface.note_motion import project_x
+from settings import HIT_Y
 
 
 @lru_cache(maxsize=1)
@@ -46,15 +48,28 @@ def glow(frame, x, y, rx, ry, color, strength=1.):
 
 
 def stage_trim(frame, stamp):
-    for x in (160, 320, 480):
-        cv2.line(frame, (x, 78), (x, 454), (65, 48, 38), 3, cv2.LINE_AA)
-        cv2.line(frame, (x, 78), (x, 454), C['lane'], 1, cv2.LINE_AA)
+    top = NOTE_HORIZON_Y
+    # Lane surfaces, rails and note centers share one perspective projection.
+    for lane in (0, 2):
+        left, right = lane * 160, (lane + 1) * 160
+        polygon = np.array([(project_x(left, top), top), (project_x(right, top), top),
+                            (right, HIT_Y), (right, 457), (left, 457), (left, HIT_Y)])
+        tint = frame.copy()
+        cv2.fillPoly(tint, [polygon], C['panel'], cv2.LINE_AA)
+        cv2.addWeighted(frame, .90, tint, .10, 0, dst=frame)
+    for x in (0, 160, 320, 480, 640):
+        rail = np.array([(project_x(x, top), top), (x, HIT_Y), (x, 479)])
+        color = C['tap'] if x == 0 else C['chord'] if x == 640 else C['lane']
+        cv2.polylines(frame, [rail], False, (65, 48, 38), 3, cv2.LINE_AA)
+        cv2.polylines(frame, [rail], False, color, 1, cv2.LINE_AA)
         y = 82 + int(stamp * 42 + x) % 315
-        cv2.line(frame, (x, y), (x, y + 20), C['tap'], 1, cv2.LINE_AA)
+        cv2.line(frame, (project_x(x, y), y), (project_x(x, y + 20), y + 20),
+                 C['tap'], 1, cv2.LINE_AA)
+    cv2.line(frame, (project_x(0, top), top), (project_x(640, top), top), C['lane'], 1)
     for side, color in ((0, C['tap']), (639, C['chord'])):
         glow(frame, side, 420, 100, 58, color, .27)
-        cv2.line(frame, (side, 80), (side, 452), color, 1, cv2.LINE_AA)
+    # A shallow floor stays entirely below the playable note field.
     for y in (449, 459, 477):
         cv2.line(frame, (0, y), (639, y), C['lane'], 1, cv2.LINE_AA)
-    for x in range(-160, 801, 80):
-        cv2.line(frame, (320 + (x - 320) * 3 // 4, 449), (x, 479), C['lane'], 1, cv2.LINE_AA)
+    for x in range(0, 641, 80):
+        cv2.line(frame, (x, 449), (x, 479), C['lane'], 1, cv2.LINE_AA)
