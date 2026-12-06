@@ -158,6 +158,7 @@ class PadEffects:
         self.verdict = None
         self.verdict_at = self.combo_at = -float('inf')
         self.bursts = []
+        self.popups = []
 
     def strengths(self, timestamp, held_lanes=(), input_lanes=()):
         return [max(1.0 if lane in held_lanes else 0.0,
@@ -178,6 +179,7 @@ class PadEffects:
         for event in events:
             self.verdict, self.verdict_at = event['grade'], timestamp
             self.score_delta = event['points']
+            self.popups.append((timestamp, event['lanes'], event['grade'], event['points']))
             kind = 'MISS' if event['grade'] == 'MISS' else event['kind']
             self.bursts.append((timestamp, event['lanes'], kind, event['grade']))
             for lane in event['lanes']:
@@ -189,7 +191,26 @@ class PadEffects:
         if game.combo > self.combo:
             self.combo_at = timestamp
         self.bursts = [event for event in self.bursts if timestamp - event[0] < .32][-24:]
+        self.popups = [event for event in self.popups if timestamp - event[0] < .45][-24:]
         self.score, self.combo = game.score, game.combo
+
+
+def draw_judgements(frame, effects, timestamp):
+    """Anchor each real result to its lanes; show CHORD points once at midpoint."""
+    occupied = set()
+    for start, lanes, grade, points in reversed(effects.popups):
+        age = timestamp - start
+        if not 0 <= age < .45 or occupied.intersection(lanes):
+            continue
+        occupied.update(lanes)
+        y = 382 - round(14 * age / .45)
+        pad_x = sum(lane * 160 + 80 for lane in lanes) / len(lanes)
+        x = project_x(pad_x, y)
+        fade = min(1., (.45 - age) / .15)
+        color = tuple(int(v * fade) for v in C[grade])
+        ink(frame, grade, x, y, .43 + .06 * max(0, 1 - age / .1), color, centered=True)
+        if points > 0:
+            ink(frame, f'+{points}', x, y + 18, .30, color, centered=True)
 
 
 def draw_receptors(frame, active_lane, strengths=None, *, held_lanes=(), timestamp=0,
@@ -438,22 +459,8 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
         ink(frame, 'TRACKING...' if tracking else 'HOLDING', project_x(active_lane * 160 + 80, 395), 395,
             .30, C['tail'] if tracking else C['hold'], centered=True)
     draw_hud(frame, game, hands, fps, camera_status, effects, stamp)
-    if state == 'playing' and effects and stamp - effects.verdict_at < .45:
-        age = stamp - effects.verdict_at
-        fade = min(1., max(0., (.45 - age) / .15))
-        color = tuple(int(v * fade) for v in C.get(effects.verdict, C['text']))
-        blocked = {int(h['center'][0] // 160) for h in hands if 355 <= h['center'][1] <= 410}
-        blocked.update(lane for n in game.notes
-                       if n['state'] == 'pending' and abs(n['time'] - now - .22) < .18
-                       for lane in (n['lanes'] if n['type'] == 'chord' else [n['lane']]))
-        if active_lane is not None:
-            blocked.add(active_lane)
-        available = [lane for lane in (1, 2, 0, 3) if lane not in blocked]
-        if available:
-            x = available[0] * 160 + 80
-            ink(frame, effects.verdict, x, 382, .43 + .06 * max(0, 1 - age / .1), color, centered=True)
-            if effects.score_delta > 0:
-                ink(frame, f'+{effects.score_delta}', x, 400, .30, color, centered=True)
+    if state == 'playing' and effects:
+        draw_judgements(frame, effects, stamp)
     draw_overlay(frame, game, now, state, camera_status)
     if state != 'result':
         draw_hands(frame, hands, ready_hands)

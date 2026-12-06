@@ -6,10 +6,61 @@ from unittest.mock import patch
 import numpy as np
 
 from game.game_manager import GameManager
-from interface.game_ui import PadEffects, draw
+from interface.game_ui import PadEffects, draw, draw_judgements
+from interface.note_motion import project_x
 
 
 class GameUITests(unittest.TestCase):
+    def test_score_and_miss_popups_stay_in_the_actual_lane(self):
+        frame = np.zeros((480, 640, 3), np.uint8)
+        for lane in range(4):
+            for grade in ('PERFECT', 'GOOD', 'MISS'):
+                with self.subTest(lane=lane, grade=grade):
+                    game, effects = GameManager([dict(id=1, type='tap', lane=lane, time=1.)]), PadEffects()
+                    if grade == 'MISS':
+                        game.update(1.3, None)
+                    else:
+                        game.hit(lane, 1. if grade == 'PERFECT' else 1.15)
+                    with patch('interface.game_ui.ink') as labels:
+                        draw(frame, game, 1.3, 'playing', [], 60, effects, timestamp=1.3)
+                    verdicts = [call for call in labels.call_args_list if call.args[1] == grade]
+                    self.assertEqual(len(verdicts), 1)
+                    self.assertEqual(verdicts[0].args[2], project_x(lane * 160 + 80, 382))
+                    points = [call for call in labels.call_args_list if str(call.args[1]).startswith('+')]
+                    self.assertEqual(len(points), 0 if grade == 'MISS' else 1)
+                    if points:
+                        self.assertEqual(points[0].args[2], verdicts[0].args[2])
+
+    def test_chord_popup_shows_total_once_between_its_lanes(self):
+        game = GameManager([dict(id=1, type='chord', lanes=[0, 2], time=1.)])
+        effects = PadEffects()
+        game.hit(0, 1.)
+        effects.observe(game, 1.)
+        self.assertEqual(effects.popups, [])
+        game.hit(2, 1.04)
+        effects.observe(game, 1.04)
+        with patch('interface.game_ui.ink') as labels:
+            draw_judgements(np.zeros((480, 640, 3), np.uint8), effects, 1.04)
+        self.assertEqual([call.args[1] for call in labels.call_args_list], ['PERFECT', '+600'])
+        self.assertTrue(all(call.args[2] == project_x(240, 382) for call in labels.call_args_list))
+
+    def test_simultaneous_results_keep_each_lane_and_popups_expire_and_reset(self):
+        game = GameManager([dict(id=1, type='tap', lane=0, time=1.),
+                            dict(id=2, type='tap', lane=3, time=1.)])
+        effects = PadEffects()
+        game.hit(0, 1.)
+        game.hit(3, 1.15)
+        effects.observe(game, 1.15)
+        with patch('interface.game_ui.ink') as labels:
+            draw_judgements(np.zeros((480, 640, 3), np.uint8), effects, 1.15)
+        self.assertEqual({(call.args[1], call.args[2]) for call in labels.call_args_list},
+                         {('PERFECT', project_x(80, 382)), ('+300', project_x(80, 382)),
+                          ('GOOD', project_x(560, 382)), ('+100', project_x(560, 382))})
+        effects.observe(game, 2.)
+        self.assertEqual(effects.popups, [])
+        effects.clear()
+        self.assertEqual(effects.popups, [])
+
     def test_input_light_does_not_claim_success_or_get_erased_by_miss(self):
         game, effects = GameManager([dict(id=1, type='tap', lane=1, time=1.)]), PadEffects()
         effects.input(1, 1.3)
@@ -23,7 +74,6 @@ class GameUITests(unittest.TestCase):
         self.assertGreater(effects.strengths(1.5, input_lanes={1})[1], 0)
         effects.clear()
         self.assertEqual(effects.strengths(1.5), [0.] * 4)
-
 
     def test_hold_and_partial_chord_never_emit_success_early(self):
         for note, first_lane in (
@@ -39,6 +89,7 @@ class GameUITests(unittest.TestCase):
                 self.assertEqual(game.score, 0)
                 self.assertIsNone(effects.verdict)
                 self.assertEqual(effects.bursts, [])
+                self.assertEqual(effects.popups, [])
                 self.assertEqual(effects.strengths(1.)[first_lane], 1.)
                 if note['type'] == 'hold':
                     game.update(1.15, first_lane)

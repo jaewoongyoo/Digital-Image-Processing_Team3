@@ -125,8 +125,13 @@ state. Hand readiness comes directly from `HandMotionDetector.open_hands`.
 `PadEffects` consumes each completed event once. Session reset clears its
 transient state. Note geometry is clipped below the HUD, note heads render above
 the pads, and hand rings remain above the waiting/countdown overlays. Verdicts
-choose a lane away from nearby notes, hold tails, and hand markers; if all lanes
-are occupied they are suppressed while the HUD still shows the actual result.
+and awarded points now stay in the actual note lane, projected with the track.
+CHORD totals appear once at the midpoint of the two involved lanes. Separate
+lanes keep their own simultaneous results; a newer result replaces an older
+popup involving the same lane. Popups float upward and expire after 450ms.
+This fixes the former empty-lane selection that always preferred lane 2.
+Validation: 50 tests pass, covering all four lanes, PERFECT/GOOD/MISS, a single
+CHORD total, concurrent results, no early HOLD/CHORD popup, expiry and reset.
 
 Latest main behavior takes precedence over the design's older overlap example:
 HOLD with a free-hand HIT remains supported. Existing local `assets/` and
