@@ -90,6 +90,9 @@ def main():
                     action = f'HOLD / Lane {holds[label] + 1}'
                 cv2.circle(frame, (x, y), 10, (0, 255, 255), 2, cv2.LINE_AA)
                 line = f'{label}: {action}'
+                reported = hand.get('reported_label', label)
+                if reported != label:
+                    line += f' (model: {reported})'
                 width = cv2.getTextSize(line, cv2.FONT_HERSHEY_SIMPLEX, .40, 1)[0][0]
                 tx = min(max(5, x - 55), 634 - width)
                 ty = max(120, y - 18)

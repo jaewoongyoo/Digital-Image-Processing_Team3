@@ -27,7 +27,7 @@ class MotionPreviewTests(unittest.TestCase):
     def test_lane_presence_slow_movement_and_long_frame_gaps_are_not_hits(self):
         for observations in (
             [(hand(420), 0.), (hand(445), .05)],
-            [(hand(310), 0.), (hand(420), .1), (hand(430), .2)],
+            [(hand(y), index * .1) for index, y in enumerate(range(310, 431, 20))],
             [(hand(310), 0.), (hand(445), .2)],
             [(hand(310), 0.), (hand(445, 'FIST'), .1)],
         ):
@@ -37,10 +37,13 @@ class MotionPreviewTests(unittest.TestCase):
                     preview.update([pose], timestamp)
                 self.assertEqual(preview.hit_counts, {})
 
-    def test_tracking_loss_requires_rearming(self):
+    def test_brief_tracking_loss_preserves_ready_but_long_loss_requires_rearming(self):
         preview = MotionPreview()
         preview.update([hand(310)], 0.)
         preview.update([], .03)
-        self.assertEqual(preview.update([hand(445)], .06)[0], [])
+        self.assertEqual(preview.update([hand(445)], .06)[0], [('tap', 0, 'Left')])
         preview.update([hand(310)], .1)
         self.assertEqual(preview.update([hand(445)], .15)[0], [('tap', 0, 'Left')])
+        preview.update([hand(310)], .2)
+        preview.update([], .25)
+        self.assertEqual(preview.update([hand(445)], .4)[0], [])

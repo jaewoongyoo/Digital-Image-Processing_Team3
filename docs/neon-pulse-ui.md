@@ -1,5 +1,46 @@
 # NEON PULSE UI
 
+## Gesture stabilization (2026-12-06)
+
+The game now uses the pose policy from changook's `test_hand_shape.py`, commit
+`26d912e`, with additional stabilization. Its 2D pose thresholds were carried
+over first; the active policy now prefers world-space 3D joint distances.
+FIST entry/retention thresholds differ, rapid downstrokes block new FIST entry,
+and entry/release confirmation uses 60ms/100ms rather than frame counts.
+An initially closed hand remains UNKNOWN until confirmed; it never fabricates
+an OPEN-to-FIST edge to start a hold. Release filtering adds up to 100ms plus
+sample time before the game observes an open hand; this is an input tradeoff,
+not an extension to the game's 200ms tracking-loss grace.
+
+`vision/hand_identity.py` matches up to two detections to short-lived trajectory
+slots. Model handedness is an acquisition hint and weak tie breaker, not a
+per-frame hand ID. Slots still use Left/Right to preserve the existing game/UI
+contracts. Reordered observations, both model labels being identical, and label
+flips can preserve distinct identities. Ambiguous overlaps are withheld instead
+of moving a live HOLD to the other hand. Missing observations never report a
+held fist; slots expire after 200ms. Full occlusions and abrupt crossings can
+still lose identity and need device testing.
+
+HIT keeps the ready/pad lines and 240px/s threshold but uses the peak downward
+speed in the last 120ms, allowing natural deceleration at the pad. Upward motion
+clears the recent stroke. Observations over 150ms apart cannot produce a HIT;
+short detection gaps can retain readiness. Repeated hits still require rearming.
+Note times, lane geometry, score windows, HOLD scoring and CHORD pairing remain
+owned by the existing game manager.
+
+`tools.preview_gestures` uses the same webcam and input path as the game, showing
+the stable slot and, when different, the model's raw handedness. Validate with:
+
+```powershell
+& "$env:USERPROFILE\.venvs\handbeat312\Scripts\python.exe" -m tools.preview_gestures
+```
+
+Automated checks cover pose/label flicker through the camera-output-to-score
+pipeline, genuine hold entry/completion, short/long tracking loss, time behavior
+at 15/30/60 FPS, two-hand identity crossing/reordering, and ambiguous overlaps.
+Synthetic tests and blank-frame MediaPipe smoke checks are not a measurement
+of live recognition accuracy; verify flat-palm strikes and holds with the camera.
+
 ## Shared track perspective
 
 The lane deck now uses the same depth projection as note size: its 640px width

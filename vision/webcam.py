@@ -1,7 +1,10 @@
 """Capture webcam frames with MediaPipe hand tracking."""
+from time import monotonic
+
 import cv2
 
 from vision.hand_shape import HandShapeFilter, evaluate_fist
+from vision.hand_identity import HandIdentityTracker
 
 
 class HandShapeTracker:
@@ -17,33 +20,44 @@ class HandShapeTracker:
         )
         self.mp_draw = mp.solutions.drawing_utils
         self.shape_filter = HandShapeFilter()
+        self.identities = HandIdentityTracker()
 
     @staticmethod
     def get_hand_state(hand_landmarks):
+        """Raw pose only; live frames use the temporal filter below."""
         return 'FIST' if evaluate_fist(hand_landmarks) else 'OPEN'
 
     def process(self, frame):
         frame = cv2.resize(cv2.flip(frame, 1), (640, 480))
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         results = self.hands.process(rgb_frame)
+        stamp = monotonic()
 
-        hands_data = []
+        observations = []
         if results.multi_hand_landmarks and results.multi_handedness:
-            for hand_landmarks, handedness in zip(results.multi_hand_landmarks, results.multi_handedness):
+            poses = results.multi_hand_world_landmarks or results.multi_hand_landmarks
+            for hand_landmarks, handedness, pose in zip(
+                results.multi_hand_landmarks, results.multi_handedness, poses
+            ):
                 self.mp_draw.draw_landmarks(frame, hand_landmarks, self.mp_hands.HAND_CONNECTIONS)
 
-                hand_label = handedness.classification[0].label
+                classification = handedness.classification[0]
                 h, w, _ = frame.shape
                 palm = hand_landmarks.landmark[9]  # Middle-finger MCP
                 cx, cy = int(palm.x * w), int(palm.y * h)
 
-                hands_data.append({
-                    "label": hand_label,
+                observations.append({
+                    "reported_label": classification.label,
+                    "handedness_score": classification.score,
                     "center": (cx, cy),
                     "landmarks": [(int(p.x * w), int(p.y * h)) for p in hand_landmarks.landmark],
-                    "shape": self.shape_filter.update(hand_label, hand_landmarks, cy)
+                    "pose": pose,
                 })
-        self.shape_filter.retain({hand['label'] for hand in hands_data})
+        hands_data = self.identities.update(observations, stamp)
+        for hand in hands_data:
+            hand['shape'] = self.shape_filter.update(hand['label'], hand.pop('pose'),
+                                                     hand['center'][1], stamp)
+        self.shape_filter.expire(stamp)
         return frame, hands_data
 
 
