@@ -16,7 +16,7 @@ COLORS = {name: bgr(value) for name, value in {
 
 GESTURE_HELP = {
     'tap': dict(display_name='HIT', icon_type='down',
-                help_text='Raise palm, then strike', keyboard='Press a lane key'),
+                help_text='Strike through cyan line', keyboard='Press a lane key'),
     'hold': dict(display_name='HOLD', icon_type='fist',
                  help_text='Close fist and keep lane', keyboard='Keep the key down'),
     'chord': dict(display_name='CHORD', icon_type='link',

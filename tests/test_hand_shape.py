@@ -28,8 +28,8 @@ class HandShapeTests(unittest.TestCase):
 
     def test_fast_downstroke_blocks_spurious_fist_and_still_hits(self):
         shapes, detector = HandShapeFilter(), HandMotionDetector()
-        for y, landmarks, stamp in ((310, pose(3), 0.), (400, pose(.5), .05),
-                                     (445, pose(.5), .1)):
+        for y, landmarks, stamp in ((310, pose(3), 0.), (350, pose(.5), .05),
+                                     (385, pose(.5), .1)):
             shape = shapes.update('Left', landmarks, y, stamp)
             self.assertEqual(shape, 'OPEN')
             actions, _ = detector.update([dict(label='Left', center=(80, y), shape=shape)], stamp)

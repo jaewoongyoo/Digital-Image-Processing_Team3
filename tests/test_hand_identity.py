@@ -87,14 +87,14 @@ class HandIdentityTests(unittest.TestCase):
 class StrikeWindowTests(unittest.TestCase):
     def test_deceleration_near_pad_does_not_erase_downstroke(self):
         detector = HandMotionDetector()
-        for y, stamp in ((310, 0.), (420, .05)):
+        for y, stamp in ((310, 0.), (360, .05)):
             detector.update([dict(label='Left', center=(80, y), shape='OPEN')], stamp)
-        actions, _ = detector.update([dict(label='Left', center=(80, 430), shape='OPEN')], .15)
+        actions, _ = detector.update([dict(label='Left', center=(80, 370), shape='OPEN')], .15)
         self.assertEqual(actions, [('tap', 0, 'Left')])
 
     def test_old_speed_or_upward_bounce_cannot_trigger_a_hit(self):
-        for frames in (((310, 0.), (420, .05), (421, .16), (426, .26)),
-                       ((310, 0.), (420, .05), (410, .10), (426, .20))):
+        for frames in (((310, 0.), (360, .05), (361, .16), (366, .26)),
+                       ((310, 0.), (360, .05), (350, .10), (366, .20))):
             detector = HandMotionDetector()
             for y, stamp in frames:
                 actions, _ = detector.update([dict(label='Left', center=(80, y), shape='OPEN')], stamp)

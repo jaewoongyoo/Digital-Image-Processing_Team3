@@ -1,5 +1,5 @@
 """Camera coordinates use a mirrored 640 x 480 frame."""
-from settings import FIST_ZONE_TOP, HIT_Y, PALM_HIT_SPEED, RESET_Y
+from settings import FIST_ZONE_TOP, HIT_Y, PALM_HIT_SPEED, RESET_Y, TAP_INPUT_Y
 
 INPUT_MEMORY_SECONDS = .15
 STRIKE_SPEED_WINDOW = .12
@@ -71,11 +71,11 @@ class HandMotionDetector:
             if shape == 'OPEN':
                 strike = open_hands.get(label)
                 if strike is None:
-                    strike = GestureDetector(min_speed=PALM_HIT_SPEED)
+                    strike = GestureDetector(hit_y=TAP_INPUT_Y, min_speed=PALM_HIT_SPEED)
                 open_hands[label] = strike
                 self.last_seen[label] = timestamp
                 lane = strike.update(point, timestamp)
-                if lane is not None and hand_lane(point) == lane:
+                if lane is not None and 0 <= point[0] < 640 and 0 <= point[1] < 480:
                     actions.append(('tap', lane, label))
             elif shape == 'FIST':
                 lane = hand_lane(point)

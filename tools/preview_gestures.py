@@ -5,7 +5,7 @@ from time import monotonic
 import cv2
 
 from gesture.gesture_detector import HandMotionDetector
-from settings import FIST_ZONE_TOP, HIT_Y, PALM_HIT_SPEED, RESET_Y
+from settings import FIST_ZONE_TOP, TAP_INPUT_Y, PALM_HIT_SPEED, RESET_Y
 from vision import webcam
 
 
@@ -65,11 +65,11 @@ def main():
                 print(f'{hand} {action}: lane {lane + 1}', flush=True)
 
             cv2.line(frame, (0, RESET_Y), (639, RESET_Y), (255, 255, 0), 1)
-            cv2.line(frame, (0, HIT_Y), (639, HIT_Y), (0, 255, 0), 2)
+            cv2.line(frame, (0, TAP_INPUT_Y), (639, TAP_INPUT_Y), (255, 230, 40), 2)
             cv2.rectangle(frame, (0, 0), (639, 100), (18, 22, 30), -1)
             cv2.putText(frame, 'INPUT TEST ONLY / no note scoring / ESC exit', (12, 22),
                         cv2.FONT_HERSHEY_SIMPLEX, .48, (255, 255, 255), 1, cv2.LINE_AA)
-            cv2.putText(frame, f'OPEN palm: lift above y={RESET_Y}, cross y={HIT_Y} downward',
+            cv2.putText(frame, f'OPEN palm: lift above y={RESET_Y}, cross y={TAP_INPUT_Y} downward',
                         (12, 44), cv2.FONT_HERSHEY_SIMPLEX, .43, (255, 255, 255), 1, cv2.LINE_AA)
             counts = ' / '.join(f'{label} HITs: {preview.hit_counts.get(label, 0)}'
                                 for label in ('Left', 'Right'))
@@ -77,7 +77,7 @@ def main():
                         (80, 255, 160), 1, cv2.LINE_AA)
             cv2.putText(frame, f'Speed >= {PALM_HIT_SPEED}px/s; frame interval <= 150ms',
                         (12, 89), cv2.FONT_HERSHEY_SIMPLEX, .40, (200, 200, 200), 1, cv2.LINE_AA)
-            for name, y in (('READY', RESET_Y), ('HIT', HIT_Y)):
+            for name, y in (('READY', RESET_Y), ('TAP', TAP_INPUT_Y)):
                 cv2.putText(frame, name, (575, y - 7), cv2.FONT_HERSHEY_SIMPLEX,
                             .43, (255, 255, 255), 1, cv2.LINE_AA)
             for x in (160, 320, 480):

@@ -4,6 +4,7 @@ DISPLAY_WIDTH = 960
 DISPLAY_HEIGHT = 720
 HIT_Y = 425
 RESET_Y = 345
+TAP_INPUT_Y = 365  # Physical hand stroke; visual notes still land on HIT_Y.
 HOLD_TOP = 405
 FIST_ZONE_TOP = 350
 PALM_HIT_SPEED = 240  # 8 pixels per frame at 30 FPS
