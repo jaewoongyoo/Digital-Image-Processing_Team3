@@ -1,5 +1,51 @@
 # NEON PULSE UI
 
+## Main-only AR (2026-12-06)
+
+`main.py` now opts into AR by default; `--no-ar` retains raw-camera game play.
+`tools.preview_gestures` and direct `HandShapeTracker.process()` callers remain
+raw-camera/landmark diagnostics. `webcam.configure()` defaults to `ar=False`;
+the main session explicitly passes `ar=True`. Keyboard mode loads neither model.
+
+The camera pipeline recognizes hands on clean mirrored 640x480 pixels first.
+The main-only compositor uses the bundled MediaPipe Selfie Segmentation landscape
+model at a 320x240 input, then resizes its mask to logical coordinates. Person
+pixels are alpha-composited over a cached procedural cyan/violet neon stage.
+This is person matting intended for upper-body webcam framing; the bottom of
+the torso dissolves into the floor. It does not locate shoulders/hips or promise
+an anatomical waist crop. Reference:
+[MediaPipe Selfie Segmentation](https://chuoling.github.io/mediapipe/solutions/selfie_segmentation.html).
+
+The real hand silhouette is removed using a padded hull of the observed 21
+landmarks. Short-lived removal masks persist for 150ms during detection loss,
+but no stale avatar is rendered. `interface/virtual_hands.py` draws solid neon
+armor on articulated finger segments and palm plates at original camera X/Y.
+The UI uses avatar metadata only for AR observations; raw mode keeps the existing
+joint skeleton. Hand labels, shapes, readiness, input lanes and timing are never
+recomputed by the compositor. No foreground camera images are written to disk.
+
+Segmentation failure logs its reason and disables AR while preserving the live
+camera and hand-input path. `webcam.close()` releases both the tracking and
+segmentation resources; raw diagnostics do not construct the latter at all.
+
+Verification: 100 tests pass, including background replacement, retained person
+pixels, removal/expiry of real-hand masks, nonmutation of input coordinates,
+raw/AR routing, model failure fallback, resource cleanup and virtual-hand drawing.
+The actual hand and segmentation models also processed eight blank frames in
+the ASCII-path Python 3.12 environment. Warm median for tracking+AR was 49.2ms
+on those frames, excluding camera capture, UI and display. This is not a live
+recognition-accuracy or full-session FPS measurement.
+
+For reproducible visual QA without filming anyone:
+
+```powershell
+python -m tools.render_ar_preview --output PATH_TO_AR_PREVIEWS
+```
+
+The four source/matte/play/ready scenes are explicitly labeled synthetic fixtures.
+Manual camera checks should cover hair/shoulder edges, flat-palm strokes, fists,
+tracking loss, clothes similar to the room, and frame timing with AR enabled.
+
 ## Hand-play comfort (2026-12-06)
 
 This section supersedes the earlier physical TAP geometry and timing guidance.

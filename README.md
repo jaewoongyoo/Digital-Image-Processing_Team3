@@ -5,6 +5,7 @@ OpenCV와 MediaPipe로 웹캠에서 최대 두 손을 추적하는 4레인 리�
 ## 주요 기능
 
 - MediaPipe 손 관절 추적과 주먹 인식
+- 메인 게임 AR: 인물 분리 + 네온 무대 배경 + 관절을 따라 움직이는 가상 장갑
 - TAP/HOLD/CHORD 판정과 PERFECT·GOOD·MISS, 점수·콤보 표시
 - WAV·MP3 자동 채보 생성, 로컬 음원 재생, 싱크 보정값 저장
 - 카운트다운, 결과 화면, 재시작 및 키보드 테스트 모드
@@ -36,6 +37,9 @@ python main.py --keyboard
 
 # 웹캠으로 플레이
 python main.py
+
+# AR 없이 원본 캠으로 비교 플레이
+python main.py --no-ar
 ```
 
 `py -3.12`에서 런타임을 찾지 못하면 Python 3.12를 먼저 설치해야 합니다. VS Code의 Python 인터프리터는 `.venv312\Scripts\python.exe`로 선택합니다.
@@ -62,6 +66,30 @@ py -3.12 -m venv $handBeatEnv
 VS Code에서도 해당 외부 환경의 `Scripts\python.exe`를 인터프리터로 선택합니다.
 기존 프로젝트 내부 `.venv312`를 활성화한 채 `python main.py`를 실행하면
 여전히 이전 환경을 사용하므로, 위처럼 실행 파일의 전체 경로를 지정합니다.
+
+### AR 게임과 원본 손동작 테스트
+
+메인 `main.py`는 기본적으로 MediaPipe Selfie Segmentation으로 인물 전경을
+분리하고 네온 무대와 합성합니다. 상체가 카메라 안에 잡히도록 앉아 플레이합니다.
+몸의 아래쪽은 무대에 자연스럽게 페이드되며, 추적된 실제 손 영역을 가린 뒤
+같은 관절 좌표에 네온 장갑을 그립니다. 판정 좌표와 제스처 로직은 바꾸지 않습니다.
+
+```powershell
+$handBeatPython = "$env:USERPROFILE\.venvs\handbeat312\Scripts\python.exe"
+& $handBeatPython main.py                         # AR 게임
+& $handBeatPython main.py --no-ar                 # 원본 캠 게임
+& $handBeatPython -m tools.preview_gestures       # 원본 캠 + 관절 + 입력 확인
+```
+
+테스트용 `tools.preview_gestures`는 AR 모델을 초기화하지 않고 기존 원본 영상과
+관절 표시를 유지합니다. 기존 `requirements.txt`의 MediaPipe 0.10.21에 분리 모델이
+포함돼 있어 추가 패키지나 배경 이미지 다운로드는 필요하지 않습니다.
+AR 초기화/추론 오류가 발생하면 터미널에 이유를 표시하고 원본 캠으로 돌아갑니다.
+키보드 전용 모드에서는 카메라와 AR 모델을 사용하지 않습니다.
+
+머리카락·빠른 움직임·손 가림·배경과 비슷한 옷 색에 따라 분리 경계가 흔들릴 수
+있으며, 손 추적이 사라지면 가상 손도 숨깁니다. 완전한 전신 포즈 추정이나 정확한
+허리선 검출은 하지 않습니다. 성능/인식 비교는 `--no-ar`로 확인합니다.
 
 PowerShell에서 가상환경 활성화가 차단되면 현재 터미널에 한해 아래 명령을 실행한 뒤 다시 활성화합니다.
 
