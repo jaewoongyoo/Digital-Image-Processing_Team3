@@ -21,11 +21,56 @@ class SessionTests(unittest.TestCase):
         with patch('game.session.GameManager', return_value=game), \
              patch('game.session.time.monotonic', side_effect=[0, 0, 3, 3, 3.1, 3.2, 3.31, 3.4]), \
              patch('game.session.keyboard_input.poll', side_effect=controls), \
-             patch('game.session.pygame.key.get_pressed', side_effect=[down] + [up if release else down] * 3), \
+             patch('game.session.pygame.key.get_pressed', side_effect=[up, down] + [up if release else down] * 3), \
              patch('game.session.webcam.read', return_value=(None, hands)), \
              patch('game.session.draw'), patch('game.session.cv2.imshow'):
             play(notes, Mock(), camera, 0)
         return game
+
+    def test_unmatched_keyboard_input_lights_in_ready_countdown_and_play(self):
+        notes = [dict(id=1, type='tap', lane=0, time=10.)]
+        game = GameManager(notes)
+        controls = [KeyboardInput(pressed=[1]), KeyboardInput(begin=True, pressed=[2]),
+                    KeyboardInput(pressed=[3]), KeyboardInput(quit_requested=True)]
+        samples = []
+
+        def capture(frame, current, now, state, hands, fps, effects, held, stamp, **kwargs):
+            samples.append((state, effects.strengths(stamp, held, kwargs['input_lanes']),
+                            current.score, list(effects.bursts)))
+            return frame
+
+        with patch('game.session.GameManager', return_value=game), \
+             patch('game.session.time.monotonic', side_effect=[0, 0, 1, 4, 4]), \
+             patch('game.session.keyboard_input.poll', side_effect=controls), \
+             patch('game.session.pygame.key.get_pressed', return_value=dict.fromkeys(LANE_KEYS, False)), \
+             patch('game.session.draw', side_effect=capture), patch('game.session.cv2.imshow'):
+            play(notes, Mock(), None, 0)
+        self.assertEqual([sample[0] for sample in samples], ['ready', 'countdown', 'playing'])
+        for sample, lane in zip(samples, (1, 2, 3)):
+            self.assertGreater(sample[1][lane], 0)
+            self.assertLess(sample[1][lane], 1)
+            self.assertEqual(sample[2:], (0, []))
+        self.assertEqual(game.notes[0]['state'], 'pending')
+
+    def test_unmatched_palm_strike_lights_without_success_burst(self):
+        notes = [dict(id=1, type='tap', lane=0, time=10.)]
+        game = GameManager(notes)
+        hand = dict(label='Left', center=(400, 310), shape='OPEN')
+        frames = [[hand], [hand], [dict(hand, center=(400, 455))], []]
+        controls = [KeyboardInput(begin=True), KeyboardInput(), KeyboardInput(),
+                    KeyboardInput(quit_requested=True)]
+        image = np.zeros((480, 640, 3), np.uint8)
+        with patch('game.session.GameManager', return_value=game), \
+             patch('game.session.time.monotonic', side_effect=[0, 0, 2.95, 3, 3]), \
+             patch('game.session.keyboard_input.poll', side_effect=controls), \
+             patch('game.session.pygame.key.get_pressed', return_value=dict.fromkeys(LANE_KEYS, False)), \
+             patch('game.session.webcam.read', side_effect=[(image, hands) for hands in frames]), \
+             patch('game.session.draw') as render, patch('game.session.cv2.imshow'):
+            play(notes, Mock(), object(), 0)
+        effects = render.call_args.args[6]
+        self.assertGreater(effects.strengths(3.)[2], 0)
+        self.assertEqual(effects.bursts, [])
+        self.assertEqual(game.score, 0)
 
     def test_keyboard_hold_in_camera_and_keyboard_modes(self):
         other_lane = [dict(label='Left', center=(80, 450), shape='FIST')]

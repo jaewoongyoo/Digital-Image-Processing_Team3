@@ -10,6 +10,21 @@ from interface.game_ui import PadEffects, draw
 
 
 class GameUITests(unittest.TestCase):
+    def test_input_light_does_not_claim_success_or_get_erased_by_miss(self):
+        game, effects = GameManager([dict(id=1, type='tap', lane=1, time=1.)]), PadEffects()
+        effects.input(1, 1.3)
+        game.update(1.3, None)
+        effects.observe(game, 1.3)
+        self.assertGreater(effects.strengths(1.3)[1], 0)
+        self.assertLess(effects.strengths(1.3)[1], 1)
+        self.assertEqual(effects.verdict, 'MISS')
+        self.assertEqual(game.score, 0)
+        self.assertEqual(effects.strengths(1.5)[1], 0)
+        self.assertGreater(effects.strengths(1.5, input_lanes={1})[1], 0)
+        effects.clear()
+        self.assertEqual(effects.strengths(1.5), [0.] * 4)
+
+
     def test_hold_and_partial_chord_never_emit_success_early(self):
         for note, first_lane in (
             (dict(id=1, type='hold', lane=1, time=1., duration=.3), 1),

@@ -132,8 +132,13 @@ class PadEffects:
     def trigger(self, lane, timestamp):
         self.strikes[lane] = timestamp
 
+    def input(self, lane, timestamp):
+        """Acknowledge detection independently of note timing and scoring."""
+        self.inputs[lane] = timestamp
+
     def clear(self):
         self.strikes = [-float('inf')] * 4
+        self.inputs = [-float('inf')] * 4
         self.game = None
         self.last_sequence = 0
         self.score = self.combo = self.score_delta = 0
@@ -141,16 +146,20 @@ class PadEffects:
         self.verdict_at = self.combo_at = -float('inf')
         self.bursts = []
 
-    def strengths(self, timestamp, held_lanes=()):
+    def strengths(self, timestamp, held_lanes=(), input_lanes=()):
         return [max(1.0 if lane in held_lanes else 0.0,
+                    .38 if lane in input_lanes else 0.0,
+                    .42 * max(0.0, 1.0 - (timestamp - self.inputs[lane]) / .18),
                     max(0.0, 1.0 - (timestamp - strike) / .3))
                 for lane, strike in enumerate(self.strikes)]
 
     def observe(self, game, timestamp):
         if self.game is not game:
             strikes = self.strikes[:]
+            inputs = self.inputs[:]
             self.clear()
             self.strikes = strikes
+            self.inputs = inputs
             self.game = game
         events = [event for event in game.judgements if event['sequence'] > self.last_sequence]
         for event in events:
@@ -348,7 +357,7 @@ def draw_overlay(frame, game, now, state, camera_status):
 
 
 def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), timestamp=None,
-         *, camera_status=None, ready_hands=()):
+         *, camera_status=None, ready_hands=(), input_lanes=()):
     stamp = time.monotonic() if timestamp is None else timestamp
     frame = cv2.resize(frame, (640, 480)) if frame.shape[:2] != (480, 640) else frame
     frame = portrait_background(frame)
@@ -376,7 +385,7 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
         for y in range(FIST_ZONE_TOP, 480, 12 if tracking else 1):
             cv2.line(frame, (x + 2, y), (x + 2, min(y + 5, 479)), color, 1)
             cv2.line(frame, (x + 157, y), (x + 157, min(y + 5, 479)), color, 1)
-    strengths = effects.strengths(stamp, held_lanes) if effects else None
+    strengths = effects.strengths(stamp, held_lanes, input_lanes) if effects else None
     draw_receptors(frame, active_lane, strengths, held_lanes=held_lanes,
                    timestamp=stamp, effects=effects, draw_bursts=False)
     if state == 'playing':

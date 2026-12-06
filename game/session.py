@@ -87,10 +87,17 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False):
 
         now = stamp - start
         hand_actions, held_fists = detector.update(hands, stamp)
+        keyboard_actions = [(None, lane, None) for lane in controls.pressed]
+        input_lanes = set()
+        down = pygame.key.get_pressed() if state != 'result' else ()
+        if state != 'result' and not controls.reset:
+            input_lanes = {lane for lane, key in enumerate(keyboard_input.LANE_KEYS) if down[key]}
+            input_lanes.update(held_fists.values())
+            for _, lane, _ in keyboard_actions + hand_actions:
+                effects.input(lane, stamp)
         held_lanes = set()
         if state == 'playing':
             now -= audio_offset
-            down = pygame.key.get_pressed()
             held_inputs = set(held_fists.items())
             held_inputs.update((None, lane) for lane, key in enumerate(keyboard_input.LANE_KEYS) if down[key])
             held_lane, released = None, False
@@ -102,11 +109,9 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False):
                     released = any(observation['label'] == hand for observation in hands)
             game.update(now, held_lane, hold_released=released)
 
-            keyboard_actions = [(None, lane, None) for lane in controls.pressed]
             hit_lanes = set()
             for kind, lane, hand in keyboard_actions + hand_actions:
                 if lane not in hit_lanes and game.hit(lane, now, kind=kind, hand=hand):
-                    effects.trigger(lane, stamp)
                     hit_lanes.add(lane)
             if game.active is not None:
                 hand, lane = game.active['hand'], game.active['lane']
@@ -116,5 +121,6 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False):
                 state = 'result'
         cv2.imshow('Hand Beat', draw(frame, game, now, state, hands, fps,
                                     effects, held_lanes, stamp, camera_status=camera_status,
+                                    input_lanes=input_lanes,
                                     ready_hands={label for label, gesture in detector.open_hands.items()
                                                  if gesture.ready}))

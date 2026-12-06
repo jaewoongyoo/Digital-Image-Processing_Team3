@@ -1,5 +1,20 @@
 # NEON PULSE UI
 
+## Input feedback
+
+Detected keyboard presses and hand actions now light their pad even when no note
+matches, in ready, countdown and play. A short, dim cyan flash fades over 180ms;
+held lane keys or fists maintain a dim light. These are detection indicators,
+not successful judgements. Valid active HOLD keeps full green illumination.
+Completed successful notes alone trigger full pad light, beams, rings, particles
+and score/combo effects. A partial CHORD receives the dim input response until
+the pair completes. MISS does not erase a simultaneous raw input indication.
+Reset clears both visual channels. Input and scoring rules are unchanged.
+
+Validation: 41 tests pass, including unmatched keyboard input in ready/countdown/
+play, unmatched palm strikes, and simultaneous MISS/input feedback. Synthetic
+idle/input/success renders were compared in `.design-preview/input-feedback.png`.
+
 ## Portrait hologram refinement (2026-12-06)
 
 The team's preferred `assets/4.png` now guides the visual treatment. The camera
