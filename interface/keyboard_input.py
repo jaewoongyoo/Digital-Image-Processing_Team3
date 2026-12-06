@@ -1,7 +1,6 @@
 """Keyboard input and window controls for the prototype."""
 from dataclasses import dataclass, field
 
-import cv2
 import pygame
 
 LANE_KEYS = (pygame.K_d, pygame.K_f, pygame.K_j, pygame.K_k)
@@ -15,12 +14,7 @@ class KeyboardInput:
     quit_requested: bool = False
 
 
-def poll():
-    if not pygame.display.get_init():
-        pygame.display.init()
-        pygame.display.set_mode((420, 80))
-        pygame.display.set_caption('Keyboard input: focus here - D F J K / SPACE / R / ESC')
-
+def poll_pygame():
     controls = KeyboardInput()
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
@@ -31,7 +25,20 @@ def poll():
             controls.begin |= event.key == pygame.K_SPACE
             if event.key in LANE_KEYS:
                 controls.pressed.append(LANE_KEYS.index(event.key))
+    return controls
 
+
+def poll(keyboard=True):
+    import cv2
+
+    if keyboard and not pygame.display.get_init():
+        pygame.display.init()
+        pygame.display.set_mode((420, 80))
+        pygame.display.set_caption('Keyboard input: focus here - D F J K / SPACE / R / ESC')
+    elif not keyboard and pygame.display.get_init():
+        pygame.display.quit()
+
+    controls = poll_pygame() if keyboard else KeyboardInput()
     cvkey = cv2.waitKey(1) & 0xff
     controls.quit_requested |= cvkey == 27 or cv2.getWindowProperty('Hand Beat', cv2.WND_PROP_VISIBLE) < 1
     controls.reset |= cvkey == ord('r')

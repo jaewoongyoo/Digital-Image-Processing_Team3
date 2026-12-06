@@ -391,7 +391,7 @@ def draw_overlay(frame, game, now, state, camera_status):
 
 
 def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), timestamp=None,
-         *, camera_status=None, ready_hands=(), input_lanes=()):
+         *, camera_status=None, ready_hands=(), input_lanes=(), start_cue=False):
     stamp = time.monotonic() if timestamp is None else timestamp
     frame = cv2.resize(frame, (640, 480)) if frame.shape[:2] != (480, 640) else frame
     frame = portrait_background(frame)
@@ -462,6 +462,9 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
     if state == 'playing' and effects:
         draw_judgements(frame, effects, stamp)
     draw_overlay(frame, game, now, state, camera_status)
+    if state == 'playing' and start_cue:
+        glow(frame, 320, 208, 105, 45, C['tap'], .30)
+        ink(frame, 'START', 320, 226, 1.65, C['text'], 3, True)
     if state != 'result':
         draw_hands(frame, hands, ready_hands)
     return frame

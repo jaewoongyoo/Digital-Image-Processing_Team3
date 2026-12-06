@@ -24,7 +24,7 @@ def click_track(times, duration, amplitudes=None):
 
 class AutoChartTests(unittest.TestCase):
     def assert_loadable(self, chart):
-        payload = json.dumps({"audio": "../assets/demo.wav", **chart}, allow_nan=False)
+        payload = json.dumps({"audio": "../music/demo.wav", **chart}, allow_nan=False)
         with patch.object(Path, "read_text", return_value=payload):
             return load_chart("charts/test.json")["notes"]
 

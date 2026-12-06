@@ -1,5 +1,27 @@
 # NEON PULSE UI
 
+## Song-menu integration
+
+Merged the incoming title screen, song preview/selection, difficulty selection,
+music library and separate Pygame keyboard test with the neon gameplay renderer.
+Both `main.py --keyboard` and `keyboard_main.py` keep the neon track; `test.py`
+uses the incoming simple Pygame test renderer. Selection starts a three-second
+countdown followed by a brief START cue. Music and the generated demo now live
+under `music/`; saved sync calibration still applies to both entry paths.
+
+Camera mode closes the keyboard window and never polls its inactive Pygame
+display. Missing camera frames enable the keyboard fallback again. Readiness
+badges, raw-input light, successful-hit effects, perspective motion and per-lane
+score popups remain connected to the combined session.
+
+Validation: 55 tests pass, including menu cancellation/resource cleanup, routing
+to autostart, countdown/START expiry, camera-to-keyboard fallback and all three
+difficulties loading correctly. Offscreen smoke checks exercised actual title
+confirmation, song preview and difficulty selection, and rendered the merged
+START cue. All 12 bundled MP3s decode; one full track produced a 466-note Normal
+chart whose Easy/Normal/Hard variants all pass the chart loader. Device camera,
+physical audio output and live input latency still require a local play check.
+
 ## Shared track perspective
 
 The lane deck now uses the same depth projection as note size: its 640px width

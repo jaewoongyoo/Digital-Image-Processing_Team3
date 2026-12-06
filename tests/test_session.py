@@ -72,7 +72,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(effects.bursts, [])
         self.assertEqual(game.score, 0)
 
-    def test_keyboard_hold_in_camera_and_keyboard_modes(self):
+    def test_keyboard_hold_when_camera_frame_is_unavailable_or_in_keyboard_mode(self):
         other_lane = [dict(label='Left', center=(80, 450), shape='FIST')]
         for camera, hands in ((object(), []), (object(), other_lane), (None, [])):
             with self.subTest(camera=camera, hands=hands):

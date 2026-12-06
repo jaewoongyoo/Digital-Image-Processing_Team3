@@ -33,10 +33,20 @@ python -m pip install -r requirements.txt
 
 # 키보드로 먼저 테스트
 python main.py --keyboard
+# 또는 python keyboard_main.py
 
 # 웹캠으로 플레이
 python main.py
 ```
+
+실행 후 타이틀에서 `SPACE`로 진행하고, 방향키로 곡과 난이도를 고른 뒤
+`SPACE` 또는 `Enter`로 확정합니다. 카메라에서는 손을 좌우로 움직여 선택하고
+편 손에서 주먹으로 바꿔 유지하면 확정합니다. 곡 선택이 끝나면 3초 카운트다운과
+`START` 표시 후 네온 원근 트랙으로 플레이합니다.
+
+`python main.py --keyboard`와 `python keyboard_main.py`는 같은 네온 화면을
+사용합니다. `python test.py`는 카메라 없이 단일 Pygame 창에서 실행하는
+별도의 간단한 키보드 테스트 화면입니다.
 
 `py -3.12`에서 런타임을 찾지 못하면 Python 3.12를 먼저 설치해야 합니다. VS Code의 Python 인터프리터는 `.venv312\Scripts\python.exe`로 선택합니다.
 
@@ -81,7 +91,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 | `R` | 초기화 후 시작 대기 |
 | `ESC` | 종료 |
 
-키보드 플레이 시 별도의 **Keyboard input** 창을 클릭해 포커스를 둡니다. 게임 화면에서도 시작·초기화·종료 키를 사용할 수 있습니다.
+키보드 플레이 시 별도의 **Keyboard input** 창을 클릭해 포커스를 둡니다. 카메라가 정상 작동할 때는 손동작으로 노트를 판정합니다. 게임 화면에서도 시작·초기화·종료 키를 사용할 수 있습니다.
 
 - **HIT**는 편 손을 준비선 위로 올린 뒤 해당 레인의 패드를 향해 내리칩니다. 중지 뿌리 관절(MediaPipe 랜드마크 9번)이 판정선을 최소 240px/s로 통과하면 단타 입력으로 처리합니다. 테스트 파일의 8px/프레임을 30 FPS 기준으로 환산한 값입니다.
 - **HOLD**는 롱노트가 패드에 닿을 때 해당 레인의 HOLD 영역에서 주먹을 쥡니다. 시작한 손을 같은 레인에서 노트 끝까지 유지하면 점수가 올라갑니다. 유지하는 동안 반대편 손으로 다른 레인의 단타를 맞힐 수 있습니다.
@@ -122,12 +132,12 @@ python main.py --calibrate
 
 ## 음원 및 채보
 
-기본 채보는 `charts/test_music.json`이며, 테스트 음원 `assets/demo.wav`는 첫 실행 시 자동 생성됩니다. 다른 MP3/WAV 파일을 사용하려면 채보의 `audio`와 `notes`를 수정합니다. 음원 경로는 **채보 파일이 있는 폴더 기준**입니다.
+기본 채보는 `charts/test_music.json`이며, 테스트 음원 `music/demo.wav`는 첫 실행 시 자동 생성됩니다. 다른 MP3/WAV 파일을 사용하려면 채보의 `audio`와 `notes`를 수정합니다. 음원 경로는 **채보 파일이 있는 폴더 기준**입니다.
 
 ```json
 {
   "title": "My Song",
-  "audio": "../assets/my_song.wav",
+  "audio": "../music/my_song.wav",
   "notes": [
     {"id": 1, "type": "tap", "lane": 0, "time": 2.0},
     {"id": 2, "type": "hold", "lane": 1, "time": 4.0, "duration": 2.0},
@@ -143,7 +153,7 @@ python main.py --calibrate
 프로젝트 루트에서 아래 예시의 음원 경로를 사용할 WAV 또는 MP3로 바꿔 실행합니다.
 
 ```powershell
-python -m tools.auto_chart "assets/my_song.wav" --output charts/my_song_auto.json --difficulty normal
+python -m tools.auto_chart "music/my_song.wav" --output charts/my_song_auto.json --difficulty normal
 python main.py --chart charts/my_song_auto.json
 ```
 
