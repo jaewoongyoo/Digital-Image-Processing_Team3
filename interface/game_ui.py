@@ -187,7 +187,7 @@ def text(frame, label, y, scale=0.65):
 
 
 def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), timestamp=None,
-         *, camera_status=None):
+         *, camera_status=None, start_cue=False):
     frame = (frame * 0.35).astype('uint8')
     for x in (160, 320, 480):
         cv2.line(frame, (x, 90), (x, 480), (95, 95, 95), 1)
@@ -260,8 +260,6 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
             text(frame, 'D F J K: hit  |  Keep the key down for HOLD.', 202, 0.5)
             if 'chord' in game.success:
                 text(frame, 'CHORD: Press both linked lane keys together.', 228, 0.5)
-    elif state == 'countdown':
-        text(frame, f'Starting in {max(1, ceil(-now))}', 170)
     elif state == 'result':
         text(frame, f'RESULT   Max combo: {game.max_combo}', 150)
         text(frame, '  '.join(f'{k}: {v}' for k, v in game.counts.items()), 190, 0.5)
@@ -269,4 +267,12 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
             total = sum(n['type'] == kind for n in game.notes)
             text(frame, f'{kind.upper()}: {success}/{total}', 230 + 35 * index)
         text(frame, 'R: restart', 240 + 35 * len(game.success))
+
+    if state == 'countdown' or start_cue:
+        label = 'START' if start_cue else str(max(1, ceil(-now)))
+        font, scale = cv2.FONT_HERSHEY_DUPLEX, 3
+        (width, height), _ = cv2.getTextSize(label, font, scale, 4)
+        origin = ((frame.shape[1] - width) // 2, (frame.shape[0] + height) // 2)
+        cv2.putText(frame, label, origin, font, scale, (10, 18, 28), 10, cv2.LINE_AA)
+        cv2.putText(frame, label, origin, font, scale, (255, 225, 100), 4, cv2.LINE_AA)
     return frame

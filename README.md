@@ -100,12 +100,12 @@ python main.py --calibrate
 
 ## 음원 및 채보
 
-기본 채보는 `charts/test_music.json`이며, 테스트 음원 `assets/demo.wav`는 첫 실행 시 자동 생성됩니다. 다른 MP3/WAV 파일을 사용하려면 채보의 `audio`와 `notes`를 수정합니다. 음원 경로는 **채보 파일이 있는 폴더 기준**입니다.
+기본 채보는 `charts/test_music.json`이며, 테스트 음원 `music/demo.wav`는 첫 실행 시 자동 생성됩니다. 다른 MP3/WAV 파일을 사용하려면 채보의 `audio`와 `notes`를 수정합니다. 음원 경로는 **채보 파일이 있는 폴더 기준**입니다.
 
 ```json
 {
   "title": "My Song",
-  "audio": "../assets/my_song.wav",
+  "audio": "../music/my_song.wav",
   "notes": [
     {"id": 1, "type": "tap", "lane": 0, "time": 2.0},
     {"id": 2, "type": "hold", "lane": 1, "time": 4.0, "duration": 2.0},
@@ -121,7 +121,7 @@ python main.py --calibrate
 프로젝트 루트에서 아래 예시의 음원 경로를 사용할 WAV 또는 MP3로 바꿔 실행합니다.
 
 ```powershell
-python -m tools.auto_chart "assets/my_song.wav" --output charts/my_song_auto.json --difficulty normal
+python -m tools.auto_chart "music/my_song.wav" --output charts/my_song_auto.json --difficulty normal
 python main.py --chart charts/my_song_auto.json
 ```
 

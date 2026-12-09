@@ -29,6 +29,7 @@ SECTION_SECONDS = 4
 
 def load_audio(path):
     # SDL decodes the track without playing it or opening a physical device.
+    previous_driver = os.environ.get("SDL_AUDIODRIVER")
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
     os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
     import pygame
@@ -42,6 +43,8 @@ def load_audio(path):
         raise ValueError(f"Could not decode {path.name}: {exc}") from exc
     finally:
         pygame.mixer.quit()
+        if previous_driver is None:
+            os.environ.pop("SDL_AUDIODRIVER", None)
     return samples
 
 
