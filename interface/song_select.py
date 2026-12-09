@@ -7,6 +7,7 @@ import pygame
 
 from game.difficulty import apply_difficulty
 from game.note_manager import load_chart
+from gesture.menu_gestures import MenuGestures
 from interface.audio_manager import create_demo, play_transition_sound
 from interface.title_screen import CYAN, PINK, FIST_CONFIRM_SECONDS, TitleArt
 
@@ -118,7 +119,8 @@ def poll_menu(gestures, read_hands, back_button=None):
     _, hands = read_hands() if read_hands else (False, [])
     now = monotonic()
     swipe, held = gestures.update(hands, now)
-    return now, direction + swipe, confirm or held >= FIST_CONFIRM_SECONDS, held, False
+    back = back_button is not None and gestures.back        # 주먹 + 엄지 아래 (뒤로가기 버튼이 있는 화면에서만)
+    return now, direction + swipe, confirm or held >= FIST_CONFIRM_SECONDS, held, back
 
 
 def choose_difficulty(screen, art, fonts, title, track, read_hands):
@@ -171,47 +173,6 @@ def choose_difficulty(screen, art, fonts, title, track, read_hands):
         screen.blit(canvas, (0, 0))
         pygame.display.flip()
         clock.tick(60)
-
-
-class MenuGestures:
-    def __init__(self):
-        self.ready = False
-        self.fist_since = {}
-        self.anchors = {}
-        self.next_swipe = 0.0
-
-    def update(self, hands, now):
-        # Require an open hand so a fist carried over from the previous screen cannot confirm.
-        if any(hand['shape'] == 'OPEN' for hand in hands) and not any(
-            hand['shape'] == 'FIST' for hand in hands
-        ):
-            self.ready = True
-        self.fist_since = {
-            hand['label']: self.fist_since.get(hand['label'], now)
-            for hand in hands if self.ready and hand['shape'] == 'FIST'
-        }
-        held = max((now - start for start in self.fist_since.values()), default=0)
-        anchors = {}
-        swipe = 0
-        for hand in hands:
-            if hand['shape'] != 'OPEN':
-                continue
-            label = hand['label']
-            x, y = hand['center']
-            previous = self.anchors.get(label, (x, y, now))
-            old_x, old_y, start = previous
-            elapsed = now - start
-            dx = x - old_x
-            if 0 < elapsed <= 0.24 and abs(dx) >= 65 and abs(dx) > 1.5 * abs(y - old_y):
-                if now >= self.next_swipe:
-                    swipe = 1 if dx > 0 else -1
-                    self.next_swipe = now + 0.45
-                previous = (x, y, now)
-            elif elapsed > 0.24:
-                previous = (x, y, now)
-            anchors[label] = previous
-        self.anchors = anchors
-        return swipe, held
 
 
 def text(canvas, label, font, color, center, max_width=600):

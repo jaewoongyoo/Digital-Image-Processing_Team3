@@ -12,7 +12,7 @@ main 버전과 달라진 점 (FPS 개선):
 """
 import threading
 import time
-from math import hypot
+from math import atan2, degrees, hypot
 
 import cv2
 
@@ -24,6 +24,14 @@ MIN_TRACKING_CONFIDENCE = 0.6
 FIRST_FRAME_TIMEOUT = 1.0        # 첫 결과가 나올 때까지 read()가 기다리는 최대 시간(초)
 RELEASE_FRAMES = 4               # 주먹을 풀었다고 인정하기까지 연속으로 '주먹 아님'이어야 하는 프레임 수 (클수록 HOLD가 안 끊김)
 FIST_BLOCK_DY = 6                # 한 프레임에 이만큼(px) 이상 내려가는 중이면 새 주먹으로 인정하지 않음
+# ---- 엄지 제스처 (메뉴 전용: 주먹 + 엄지를 옆/아래로) ----
+THUMB_MODE = 'off'               # enable_thumb()로 바꾼다: 'menu'(좌우/아래 전부, 손 모양을 THUMB로 바꿈) / 'play'(엄지 아래만 알려주고 손 모양은 그대로) / 'off'
+THUMB_MIN_LEN = 0.55             # 엄지 길이(손목~가운데손가락 뿌리 거리 대비)가 이 값 이상이어야 '폈다'고 인정
+THUMB_NEAR_MIN = 0.45            # 엄지 끝이 검지 뿌리에서 이만큼(손 크기 대비) 이상 떨어져야 함
+THUMB_OUTSIDE = 0.05             # 엄지 끝이 손가락 뿌리 폭 바깥으로 이만큼(손 크기 대비) 나와야 함 (접힌 엄지 제외). 0이면 검사 안 함
+THUMB_MAX_ANGLE = 75             # 수평에서 이 각도(도)까지 기울어도 '옆'으로 인정
+THUMB_DOWN_ANGLE = 60            # 엄지가 수평에서 이 각도 이상 아래로 향하면 DOWN (뒤로가기)
+THUMB_STICKY = 0.25              # 엄지가 한 번 감지되면 이 시간(초) 동안은 끊겨도 FIST 판정을 내지 않음
 FPS_LOG = False                   # True면 종료할 때 FPS 요약을 출력하고 FPS_LOG_FILE에 초당 기록을 저장
 FPS_LOG_FILE = 'fps_log.csv'
 MAX_READ_FAILURES = 30           # 카메라 읽기가 연속으로 이만큼 실패하면 read()가 (None, [])를 돌려줌
@@ -106,6 +114,7 @@ class HandShapeTracker:
         self.confirmed_shape = {"Left": "OPEN", "Right": "OPEN"}
         self.release_streak = {"Left": 0, "Right": 0}
         self.prev_y = {}
+        self.thumb_until = {"Left": -1e9, "Right": -1e9}   # 이 시각까지는 엄지가 나와 있는 것으로 봄
 
     def _evaluate_fist(self, hand_landmarks, is_already_fist):
         """주먹 여부. 이미 주먹인 상태에서는 기준을 느슨하게(유지), 아닌 상태에서는 엄격하게(진입) 적용한다."""
@@ -153,6 +162,47 @@ class HandShapeTracker:
             self.release_streak[label] = 0
         return self.confirmed_shape[label]
 
+    @staticmethod
+    def count_folded(hand_landmarks):
+        """접힌 손가락 수(검지~새끼, 느슨한 '유지' 기준)."""
+        lm = hand_landmarks.landmark
+        wrist, mid_base = lm[0], lm[9]
+        hand_size = max(hypot(mid_base.x - wrist.x, mid_base.y - wrist.y), 1e-6)
+        count = 0
+        for mcp, pip, tip in ((5, 6, 8), (9, 10, 12), (13, 14, 16), (17, 18, 20)):
+            p_mcp, p_pip, p_tip = lm[mcp], lm[pip], lm[tip]
+            ratio_mcp = hypot(p_tip.x - p_mcp.x, p_tip.y - p_mcp.y) / max(
+                hypot(p_pip.x - p_mcp.x, p_pip.y - p_mcp.y), 1e-6)
+            ratio_base = hypot(p_tip.x - mid_base.x, p_tip.y - mid_base.y) / hand_size
+            ratio_wrist = hypot(p_tip.x - wrist.x, p_tip.y - wrist.y) / hand_size
+            if ratio_mcp < 1.85 or (ratio_base < 1.25 and ratio_wrist < 1.55):
+                count += 1
+        return count
+
+    @staticmethod
+    def thumb_direction(hand_landmarks):
+        """엄지를 펴고 있으면 'LEFT' / 'RIGHT' (화면 기준) / 'DOWN', 아니면 None.
+        접힌 엄지(평범한 주먹)는 길이 / 검지 뿌리와의 거리 / 손가락 뿌리 폭 바깥 여부로 걸러낸다."""
+        lm = hand_landmarks.landmark
+        hand_size = max(hypot((lm[9].x - lm[0].x) * FRAME_W, (lm[9].y - lm[0].y) * FRAME_H), 1e-6)
+        dx = (lm[4].x - lm[2].x) * FRAME_W
+        dy = (lm[4].y - lm[2].y) * FRAME_H
+        length = hypot(dx, dy)
+        near_index = hypot((lm[4].x - lm[5].x) * FRAME_W, (lm[4].y - lm[5].y) * FRAME_H)
+        if length < THUMB_MIN_LEN * hand_size or near_index < THUMB_NEAR_MIN * hand_size:
+            return None
+        angle = degrees(atan2(abs(dy), max(abs(dx), 1e-6)))     # 수평에서 기울어진 각도
+        if dy > 0 and angle >= THUMB_DOWN_ANGLE:
+            return "DOWN"
+        xs = [lm[i].x * FRAME_W for i in (5, 9, 13, 17)]
+        tip_x = lm[4].x * FRAME_W
+        outside = max(min(xs) - tip_x, tip_x - max(xs)) / hand_size
+        if THUMB_OUTSIDE > 0 and outside < THUMB_OUTSIDE:
+            return None
+        if angle > THUMB_MAX_ANGLE:
+            return None
+        return "RIGHT" if dx > 0 else "LEFT"
+
     def process(self, frame):
         frame = cv2.flip(frame, 1)
         if frame.shape[1] != FRAME_W or frame.shape[0] != FRAME_H:
@@ -175,10 +225,29 @@ class HandShapeTracker:
 
                 dy = cy - self.prev_y.get(hand_label, cy)
                 self.prev_y[hand_label] = cy
+                shape = self.update_shape(hand_label, hand_landmarks, dy)
+
+                # 판정 우선순위(메뉴에서만): OPEN이 기본 -> 주먹이면 엄지를 본다.
+                # 엄지가 보이면 THUMB(HIT/HOLD/선택 없음), 안 보이면 FIST.
+                thumb = None
+                if THUMB_MODE != 'off':
+                    if shape == "FIST" or self.count_folded(hand_landmarks) >= 3:
+                        thumb = self.thumb_direction(hand_landmarks)
+                        if THUMB_MODE == 'play':
+                            # 플레이 중: 엄지 아래(뒤로가기)만 알려주고 FIST/OPEN은 그대로 둔다 (HOLD 보호)
+                            thumb = thumb if thumb == "DOWN" else None
+                        else:
+                            if thumb:
+                                self.thumb_until[hand_label] = time.monotonic() + THUMB_STICKY
+                            if time.monotonic() < self.thumb_until[hand_label]:
+                                shape = "THUMB"
+                    else:
+                        self.thumb_until[hand_label] = -1e9
                 hands_data.append({
                     "label": hand_label,
                     "center": (cx, cy),
-                    "shape": self.update_shape(hand_label, hand_landmarks, dy)
+                    "shape": shape,
+                    "thumb": thumb,
                 })
 
         # 화면에서 사라진 손은 상태 초기화
@@ -188,6 +257,7 @@ class HandShapeTracker:
                 self.confirmed_shape[label] = "OPEN"
                 self.release_streak[label] = 0
                 self.prev_y.pop(label, None)
+                self.thumb_until[label] = -1e9
         return frame, hands_data
 
 
@@ -275,6 +345,12 @@ def configure(camera):
     if _worker is None:
         _tune_camera(camera)
         _worker = _Worker(camera, tracker)
+
+
+def enable_thumb(mode):
+    """엄지 제스처 모드: True/'menu' = 메뉴(좌우 이동/뒤로가기), 'play' = 플레이 중(엄지 아래만, 손 모양 그대로), False = 끔."""
+    global THUMB_MODE
+    THUMB_MODE = 'menu' if mode is True else ('play' if mode == 'play' else 'off')
 
 
 def close():

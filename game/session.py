@@ -9,6 +9,7 @@ import pygame
 
 from game.game_manager import GameManager
 from gesture.gesture_detector import HandMotionDetector
+from gesture.menu_gestures import BackHold
 from interface import keyboard_input
 from interface.audio_manager import AudioManager, create_demo
 from interface.game_ui import draw, PadEffects
@@ -40,19 +41,35 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
             return frame is not None, hands
 
         read_hands = read_title_hands if camera is not None else None
+        if camera is not None:
+            webcam.enable_thumb(True)        # 메뉴: 엄지 좌우 이동 / 엄지 아래 = 뒤로가기
         if not show_title(title, read_hands):
             return 0
-        chart = select_chart(title, chart_path, demo_path, read_hands)
-        if chart is None:
-            return 0
-        if Path(chart['audio']).resolve() == demo_path.resolve() and not demo_path.exists():
-            create_demo(demo_path)
-        audio = AudioManager(chart['audio'])
-        pygame.display.quit()
-        cv2.namedWindow('Hand Beat', cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
-        cv2.resizeWindow('Hand Beat', DISPLAY_WIDTH, DISPLAY_HEIGHT)
-        play(chart['notes'], audio, camera, audio_offset_ms / 1000,
-             camera_requested=not keyboard, auto_start=True)
+        while True:
+            chart = select_chart(title, chart_path, demo_path, read_hands)
+            if chart is None:
+                return 0
+            if Path(chart['audio']).resolve() == demo_path.resolve() and not demo_path.exists():
+                create_demo(demo_path)
+            audio = AudioManager(chart['audio'])
+            pygame.display.quit()
+            cv2.namedWindow('Hand Beat', cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
+            cv2.resizeWindow('Hand Beat', DISPLAY_WIDTH, DISPLAY_HEIGHT)
+            if camera is not None:
+                webcam.enable_thumb('play')  # 플레이 중: 엄지 아래(뒤로가기)만 인식, 주먹 HOLD는 그대로
+            result = play(chart['notes'], audio, camera, audio_offset_ms / 1000,
+                          camera_requested=not keyboard, auto_start=True)
+            if result != 'back':
+                break
+            # 엄지 아래로 뒤로가기: 곡 선택 화면으로 돌아간다
+            audio.close()
+            audio = None
+            cv2.destroyWindow('Hand Beat')
+            pygame.display.init()
+            title = pygame.display.set_mode((640, 480))
+            pygame.display.set_caption('Hand Beat')
+            if camera is not None:
+                webcam.enable_thumb(True)
     except (OSError, ValueError, KeyError, RuntimeError, cv2.error, pygame.error) as exc:
         print(f'Hand Beat error: {exc}', file=sys.stderr)
         return 1
@@ -74,6 +91,7 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
     if auto_start:
         state, start = 'countdown', previous + 3
     effects = PadEffects()
+    back_hold = BackHold()
     blank = np.zeros((480, 640, 3), dtype=np.uint8)
     camera_mode = camera_requested or camera is not None
     while True:
@@ -103,6 +121,10 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
             start = time.monotonic()
             stamp = start
             state = 'playing'
+
+        if back_hold.update(hands, stamp):
+            audio.stop()
+            return 'back'
 
         now = stamp - start
         hand_actions, held_fists = detector.update(hands, stamp)
@@ -135,6 +157,11 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
             if game.finished and not audio.busy():
                 state = 'result'
         start_cue = state == 'playing' and stamp - start < START_CUE_SECONDS
-        cv2.imshow('Hand Beat', draw(frame, game, now, state, hands, fps,
-                                    effects, held_lanes, stamp, camera_status=camera_status,
-                                    start_cue=start_cue))
+        image = draw(frame, game, now, state, hands, fps,
+                     effects, held_lanes, stamp, camera_status=camera_status,
+                     start_cue=start_cue)
+        if back_hold.progress > 0:
+            # 엄지 아래를 유지하는 동안 '뒤로가기' 진행 상황 표시
+            cv2.putText(image, f'BACK {round(back_hold.progress * 100)}%', (260, 40),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, (120, 200, 255), 2, cv2.LINE_AA)
+        cv2.imshow('Hand Beat', image)  
