@@ -6,9 +6,10 @@ from time import monotonic
 import pygame
 
 from interface.audio_manager import play_transition_sound
+from gesture.menu_gestures import MenuGestures
 from interface.keyboard_input import poll_pygame
 
-FIST_CONFIRM_SECONDS = 0.25
+FIST_CONFIRM_SECONDS = 0.8     # 주먹을 이 시간 동안 유지하면 선택 (엄지 제스처 중 주먹으로 오인식되는 것을 줄이려고 0.25 -> 0.8)
 TRANSITION_SECONDS = 0.59
 BEATS_PER_MINUTE = 144
 SIZE = (640, 480)
@@ -147,7 +148,7 @@ def show(screen, read_hands=None):
     clock = pygame.time.Clock()
     art = TitleArt()
     started = monotonic()
-    fist_since = {}
+    gestures = MenuGestures(require_open=False)   # 시작 화면은 열린 손을 먼저 보일 필요 없음
     confirmed_at = None
     camera_live = False
 
@@ -159,11 +160,7 @@ def show(screen, read_hands=None):
         if confirmed_at is None:
             camera_live, hands = read_hands() if read_hands else (False, [])
             now = monotonic()
-            fist_since = {
-                hand['label']: fist_since.get(hand['label'], now)
-                for hand in hands if hand['shape'] == 'FIST'
-            }
-            held = max((now - start for start in fist_since.values()), default=0)
+            _, held = gestures.update(hands, now)     # 주먹을 쥐고 유지한 시간 (한두 프레임 흔들려도 이어서 셈)
             if held >= FIST_CONFIRM_SECONDS or controls.begin:
                 confirmed_at = now
                 held = min(held, FIST_CONFIRM_SECONDS)
