@@ -7,7 +7,7 @@ import numpy as np
 
 from gesture.gesture_detector import hand_lane
 from interface.ui_theme import COLORS as C, GESTURE_HELP, LANE_KEYS, NOTE_HORIZON_Y
-from interface.ui_lighting import glow, portrait_background, stage_trim
+from interface.ui_lighting import combo_rails, combo_sparks, combo_track, glow, portrait_background, stage_trim
 from interface.note_motion import note_scale, project_note, project_x
 from interface.virtual_hands import draw_virtual_hand
 from settings import HIT_Y
@@ -140,6 +140,8 @@ def draw_hold_tail(frame, x, top, bottom, timestamp=0):
 
 class PadEffects:
     """Presentation state observes results without changing game judgement."""
+    COMBO_MILESTONES = (10, 25, 50)
+
     def __init__(self):
         self.clear()
 
@@ -158,6 +160,9 @@ class PadEffects:
         self.score = self.combo = self.score_delta = 0
         self.verdict = None
         self.verdict_at = self.combo_at = -float('inf')
+        self.combo_tier = self.fading_combo_tier = 0
+        self.combo_wave_at = self.combo_break_at = -float('inf')
+        self.combo_wave_count = 0
         self.bursts = []
         self.popups = []
 
@@ -182,6 +187,21 @@ class PadEffects:
             self.score_delta = event['points']
             self.popups.append((timestamp, event['lanes'], event['grade'], event['points']))
             kind = 'MISS' if event['grade'] == 'MISS' else event['kind']
+            combo = event['combo']
+            if combo:
+                self.combo_at = timestamp
+                self.combo_tier = sum(combo >= milestone for milestone in self.COMBO_MILESTONES)
+                century = combo % 100 == 0
+                if century or combo in self.COMBO_MILESTONES:
+                    self.combo_wave_at = timestamp
+                    self.combo_wave_count = 4 if century else self.combo_tier
+            else:
+                if self.combo_tier:
+                    self.fading_combo_tier = self.combo_tier
+                    self.combo_break_at = timestamp
+                self.combo_tier = 0
+                self.combo_wave_count = 0
+                self.combo_at = self.combo_wave_at = -float('inf')
             self.bursts.append((timestamp, event['lanes'], kind, event['grade']))
             for lane in event['lanes']:
                 if kind == 'MISS':
@@ -189,8 +209,6 @@ class PadEffects:
                 else:
                     self.trigger(lane, timestamp)
             self.last_sequence = event['sequence']
-        if game.combo > self.combo:
-            self.combo_at = timestamp
         self.bursts = [event for event in self.bursts if timestamp - event[0] < .32][-24:]
         self.popups = [event for event in self.popups if timestamp - event[0] < .45][-24:]
         self.score, self.combo = game.score, game.combo
@@ -334,7 +352,7 @@ def draw_hud(frame, game, hands, fps, camera_status, effects, stamp):
         found = {h['label']: h['shape'] for h in hands}
         status = '   '.join(f'{label[0]} {found.get(label, "--")}' for label in ('Left', 'Right'))
     else:
-        status = 'FOCUS: Keyboard input'
+        status = 'FOCUS: Keyboard input' if camera_status == 'unavailable' else 'D / F / J / K'
     width = cv2.getTextSize(status, FONT, .26, 1)[0][0]
     ink(frame, status, 620 - width, 48, .26, C['muted'])
     ink(frame, 'R RESET / ESC EXIT', 14, 470, .27, C['muted'])
@@ -358,9 +376,10 @@ def draw_overlay(frame, game, now, state, camera_status):
                 .28, C['muted'], centered=True)
         panel(frame, (218, 260, 422, 290), C['tap'])
         ink(frame, 'SPACE  /  START', 320, 280, .44, centered=True)
-        ink(frame, 'Time your strikes as notes reach the pads' if online else
-            'D / F / J / K  -  click Keyboard input to focus',
-            320, 307, .30, C['muted'], centered=True)
+        if online or camera_status == 'unavailable':
+            hint = ('Time your strikes as notes reach the pads' if online
+                    else 'D / F / J / K  -  click Keyboard input to focus')
+            ink(frame, hint, 320, 307, .30, C['muted'], centered=True)
     elif state == 'countdown':
         radius = 47 + int(((-now) % 1) * 14)
         cv2.circle(frame, (320, 208), radius, C['lane'], 1, cv2.LINE_AA)
@@ -403,6 +422,16 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
     if effects is not None:
         effects.observe(game, stamp)
     stage_trim(frame, stamp)
+    if state == 'playing' and effects is not None:
+        fade = max(0., 1 - (stamp - effects.combo_break_at) / .45)
+        if effects.combo_tier:
+            wave_age = stamp - effects.combo_wave_at
+            combo_rails(frame, effects.combo_tier, 1., wave_age,
+                        stamp - effects.combo_at, wave_count=effects.combo_wave_count)
+            combo_track(frame, effects.combo_tier, 1., wave_age, effects.combo_wave_count)
+        elif fade:
+            combo_rails(frame, effects.fading_combo_tier, fade)
+            combo_track(frame, effects.fading_combo_tier, fade, float('inf'), 0)
     for lane in range(4):
         x = lane * 160
         ink(frame, f'{lane + 1:02}', project_x(x + 80, NOTE_HORIZON_Y), 70,
@@ -458,6 +487,7 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
             .30, C['tail'] if tracking else C['hold'], centered=True)
     draw_hud(frame, game, hands, fps, camera_status, effects, stamp)
     if state == 'playing' and effects:
+        combo_sparks(frame, effects.combo_tier, stamp - effects.combo_at)
         draw_judgements(frame, effects, stamp)
     draw_overlay(frame, game, now, state, camera_status)
     if state == 'playing' and start_cue:

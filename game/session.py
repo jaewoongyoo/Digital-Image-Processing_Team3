@@ -52,6 +52,10 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
             if Path(chart['audio']).resolve() == demo_path.resolve() and not demo_path.exists():
                 create_demo(demo_path)
             audio = AudioManager(chart['audio'])
+            if keyboard:
+                play(chart['notes'], audio, None, audio_offset_ms / 1000,
+                     auto_start=True, screen=title)
+                break
             pygame.display.quit()
             cv2.namedWindow('Hand Beat', cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
             cv2.resizeWindow('Hand Beat', DISPLAY_WIDTH, DISPLAY_HEIGHT)
@@ -81,11 +85,12 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
         if audio is not None:
             audio.close()
         pygame.quit()
-        cv2.destroyAllWindows()
+        if not keyboard:
+            cv2.destroyAllWindows()
     return 0
 
 
-def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_start=False):
+def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_start=False, screen=None):
     game, detector = GameManager(notes), HandMotionDetector()
     state, start, previous = 'ready', 0.0, time.monotonic()
     if auto_start:
@@ -94,10 +99,12 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
     back_hold = BackHold()
     blank = np.zeros((480, 640, 3), dtype=np.uint8)
     camera_mode = camera_requested or camera is not None
+    clock = pygame.time.Clock() if screen is not None else None
     while True:
         frame, hands = webcam.read(camera) if camera is not None else (None, [])
         keyboard_enabled = frame is None
-        controls = keyboard_input.poll(keyboard=keyboard_enabled)
+        controls = (keyboard_input.poll_pygame() if screen is not None
+                    else keyboard_input.poll(keyboard=keyboard_enabled))
         if controls.quit_requested:
             break
         stamp = time.monotonic()
@@ -171,4 +178,10 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
             # 엄지 아래를 유지하는 동안 '뒤로가기' 진행 상황 표시
             cv2.putText(image, f'BACK {round(back_hold.progress * 100)}%', (260, 95),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (120, 200, 255), 2, cv2.LINE_AA)
-        cv2.imshow('Hand Beat', image)
+        if screen is not None:
+            surface = pygame.surfarray.make_surface(image[:, :, ::-1].swapaxes(0, 1))
+            screen.blit(surface, (0, 0))
+            pygame.display.flip()
+            clock.tick(60)
+        else:
+            cv2.imshow('Hand Beat', image)

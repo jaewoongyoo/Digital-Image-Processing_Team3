@@ -42,7 +42,7 @@ class GameManager:
         lanes = tuple(note["lanes"]) if kind == "chord" else (note["lane"],)
         self.judgements.append(dict(
             sequence=sum(self.counts.values()), grade=grade, kind=kind,
-            lanes=lanes, points=self.score - previous_score,
+            lanes=lanes, points=self.score - previous_score, combo=self.combo,
         ))
 
     @property
