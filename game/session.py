@@ -128,13 +128,21 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
 
         now = stamp - start
         hand_actions, held_fists = detector.update(hands, stamp)
+        keyboard_actions = [(None, lane, None) for lane in controls.pressed]
+        actions = keyboard_actions + hand_actions
+        down = pygame.key.get_pressed() if keyboard_enabled and state == 'playing' else None
+        pressed_lanes = {lane for lane, key in enumerate(keyboard_input.LANE_KEYS)
+                         if down is not None and down[key]}
+        input_lanes = set()
+        if state != 'result' and not controls.reset:
+            input_lanes = pressed_lanes | set(held_fists.values())
+            for _, lane, _ in actions:
+                effects.input(lane, stamp)
         held_lanes = set()
         if state == 'playing':
             now -= audio_offset
             held_inputs = set(held_fists.items())
-            if keyboard_enabled:
-                down = pygame.key.get_pressed()
-                held_inputs.update((None, lane) for lane, key in enumerate(keyboard_input.LANE_KEYS) if down[key])
+            held_inputs.update((None, lane) for lane in pressed_lanes)
             held_lane, released = None, False
             if game.active is not None:
                 hand, lane = game.active['hand'], game.active['lane']
@@ -144,11 +152,9 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
                     released = any(observation['label'] == hand for observation in hands)
             game.update(now, held_lane, hold_released=released)
 
-            keyboard_actions = [(None, lane, None) for lane in controls.pressed]
             hit_lanes = set()
-            for kind, lane, hand in keyboard_actions + hand_actions:
+            for kind, lane, hand in actions:
                 if lane not in hit_lanes and game.hit(lane, now, kind=kind, hand=hand):
-                    effects.trigger(lane, stamp)
                     hit_lanes.add(lane)
             if game.active is not None:
                 hand, lane = game.active['hand'], game.active['lane']
@@ -157,11 +163,12 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
             if game.finished and not audio.busy():
                 state = 'result'
         start_cue = state == 'playing' and stamp - start < START_CUE_SECONDS
+        ready_hands = {label for label, gesture in detector.open_hands.items() if gesture.ready}
         image = draw(frame, game, now, state, hands, fps,
                      effects, held_lanes, stamp, camera_status=camera_status,
-                     start_cue=start_cue)
+                     start_cue=start_cue, input_lanes=input_lanes, ready_hands=ready_hands)
         if back_hold.progress > 0:
             # 엄지 아래를 유지하는 동안 '뒤로가기' 진행 상황 표시
-            cv2.putText(image, f'BACK {round(back_hold.progress * 100)}%', (260, 40),
+            cv2.putText(image, f'BACK {round(back_hold.progress * 100)}%', (260, 95),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (120, 200, 255), 2, cv2.LINE_AA)
-        cv2.imshow('Hand Beat', image)  
+        cv2.imshow('Hand Beat', image)

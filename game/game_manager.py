@@ -1,3 +1,5 @@
+from collections import deque
+
 from gesture.judgement import judge
 from settings import CHORD_WINDOW
 
@@ -14,8 +16,10 @@ class GameManager:
         self.active = None
         self.last_valid = None
         self.feedback = "READY"
+        self.judgements = deque(maxlen=64)
 
     def result(self, note, grade):
+        previous_score = self.score
         kind = note["type"]
         if kind == "chord":
             self._chord_hits.pop(note["id"], None)
@@ -34,6 +38,16 @@ class GameManager:
             self.combo += 1
             self.max_combo = max(self.max_combo, self.combo)
             self.success[kind] += 1
+
+        lanes = tuple(note["lanes"]) if kind == "chord" else (note["lane"],)
+        self.judgements.append(dict(
+            sequence=sum(self.counts.values()), grade=grade, kind=kind,
+            lanes=lanes, points=self.score - previous_score,
+        ))
+
+    @property
+    def pending_chord_ids(self):
+        return frozenset(self._chord_hits)
 
     def hit(self, lane, now, *, kind=None, hand=None):
         if self.active is not None:

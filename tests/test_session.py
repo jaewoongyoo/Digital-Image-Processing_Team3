@@ -102,14 +102,17 @@ class SessionTests(unittest.TestCase):
              patch('game.session.keyboard_input.poll', side_effect=controls), \
              patch('game.session.pygame.key.get_pressed', return_value=dict.fromkeys(LANE_KEYS, False)), \
              patch('game.session.webcam.read', side_effect=[(image, hands) for hands in frames]), \
-             patch('game.session.cv2.imshow') as show:
+             patch('game.session.cv2.imshow'), \
+             patch('interface.game_ui.draw_receptors') as receptors:
             play(notes, Mock(), object(), 0)
         self.assertEqual(game.success, {'tap': 1, 'hold': 1})
         self.assertEqual(game.score, 900)
-        before_hit = show.call_args_list[2].args[1]
-        during_hold = show.call_args_list[3].args[1]
-        self.assertGreater(int(during_hold[HIT_Y - 4, 400, 0]), int(before_hit[HIT_Y - 4, 400, 0]))
-        self.assertEqual(int(during_hold[HIT_Y - 4, 240, 0]), int(before_hit[HIT_Y - 4, 240, 0]))
+        pad_frames = [call.args[2] for call in receptors.call_args_list
+                      if call.kwargs.get('draw_bursts') is False]
+        before_hit, during_hold = pad_frames[2:4]
+        self.assertGreater(during_hold[2], before_hit[2])
+        self.assertEqual(during_hold[1], 1.)
+        self.assertEqual(during_hold[1], before_hit[1])
 
     def test_camera_hold_cannot_be_transferred_between_hands(self):
         notes = [dict(id=1, type='hold', lane=1, time=0., duration=0.3)]

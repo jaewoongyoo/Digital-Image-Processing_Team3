@@ -248,6 +248,8 @@ class HandShapeTracker:
                     "center": (cx, cy),
                     "shape": shape,
                     "thumb": thumb,
+                    "landmarks": [(int(point.x * w), int(point.y * h))
+                                  for point in hand_landmarks.landmark],
                 })
 
         # 화면에서 사라진 손은 상태 초기화
