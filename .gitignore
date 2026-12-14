@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 music/demo.wav
 /.sync-calibration.json
+/captures/

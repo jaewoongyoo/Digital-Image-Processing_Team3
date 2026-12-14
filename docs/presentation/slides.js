@@ -137,6 +137,33 @@ pauseFlow.onclick = () => {
     pauseFlow.textContent = '일시정지';
   }
 };
+// Each photo sequence plays once. Choosing a frame holds it for discussion.
+const photoSequences = [...document.querySelectorAll('.frame-sequence')].map(panel=>{
+  const steps = [...panel.querySelectorAll('[data-caption]')];
+  const view = panel.querySelector('.frame-view');
+  const caption = panel.querySelector('figcaption');
+  let timer;
+  function selectFrame(i, autoplay=false) {
+    clearTimeout(timer);
+    steps.forEach((step,j)=>step.setAttribute('aria-pressed',String(i===j)));
+    const photo = steps[i].querySelector('img').cloneNode();
+    caption.textContent = photo.alt = steps[i].dataset.caption;
+    view.querySelector('img').replaceWith(photo);
+    if(autoplay && i<steps.length-1) timer = setTimeout(()=>selectFrame(i+1,true),3200);
+  }
+  steps.forEach((step,i)=>step.onclick = ()=>selectFrame(i));
+  return (play)=>{
+    clearTimeout(timer);
+    const active = panel.closest('section').classList.contains('current');
+    if(active || !play) selectFrame(play ? 0 : steps.length-1, play);
+  };
+});
+function startPhotos() {
+  photoSequences.forEach(start=>start(motion.matches));
+}
+motion.addEventListener('change',startPhotos);
+window.addEventListener('beforeprint',()=>photoSequences.forEach(start=>start(false)));
+window.addEventListener('afterprint',startPhotos);
 $('#flow-replay').onclick = startFlow;
 motion.addEventListener('change',startFlow);
 function show(i) {
@@ -145,6 +172,7 @@ function show(i) {
   index = target;
   slides.forEach((s,j)=>s.classList.toggle('current',index===j));
   startFlow();
+  startPhotos();
   updateTitleStage();
   $('#prev').disabled = index===0;
   $('#next').disabled = index===slides.length-1;
@@ -190,7 +218,10 @@ window.addEventListener('keydown',e=>{
     case 'home':show(0);break;
     case 'end':show(slides.length-1);break;
     case 'q':show(slides.length-1);break;
-    case 'r':if(!e.repeat && slides[index]===architecture) startFlow();break;
+    case 'r':
+      if(!e.repeat && slides[index]===architecture) startFlow();
+      if(!e.repeat && slides[index].querySelector('.frame-sequence')) startPhotos();
+      break;
     case 'f':if(!e.repeat) toggleFull();break;
     case 'n':if(!e.repeat) toggleNotes();break;
     case 'escape':if(document.body.classList.contains('show-notes')) toggleNotes();return;

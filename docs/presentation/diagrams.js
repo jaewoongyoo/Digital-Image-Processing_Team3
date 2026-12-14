@@ -19,9 +19,6 @@ function label(x,y,t,size=28,color=white,weight=600,anchor='middle') {
 function group(transform,body,opacity=1) {
   return `<g transform="${transform}" opacity="${opacity}">${body}</g>`;
 }
-function arrow(x,y,end,color=gray) {
-  return path(`M${x} ${y}H${end}m-13 -10 13 10-13 10`,color,3);
-}
 const repeat = (n,draw) => Array.from({length:n},(_,i)=>draw(i)).join('');
 const joints = [[161,360],[104,313],[64,261],[35,220],[9,198],
   [100,189],[88,120],[82,76],[78,32],[150,173],[149,93],[149,46],[151,3],
@@ -106,29 +103,6 @@ function flow() {
     path('M619 251H1208m-12 -9 12 9-12 9',gray,2,'none','stroke-dasharray="8 8"')+
     label(908,237,'웹캠 영상이 없을 때',23,gray,400));
 }
-function vision(){
-  return svg(1708,438,'추론 영상을 축소하고 9번 관절의 좌표를 원래 네 개 레인에 복원하는 예시',
-    label(184,427,'cv2.VideoCapture · cv2.flip',25,cyan)+
-    label(568,427,'cv2.resize · cv2.cvtColor',25,cyan)+
-    rect(2,17,364,273,'#111e33',line)+group('translate(95 46) scale(.59)',skeleton(gray))+
-    label(184,342,'640 × 480',35)+label(184,385,'좌우 반전',25,gray)+arrow(390,151,444)+
-    rect(477,83,182,136.5,'#111e33',cyan)+group('translate(525 96) scale(.30)',skeleton(cyan))+
-    label(568,342,'320 × 240',35,cyan)+label(568,385,'축소와 BGR → RGB 변환',25,gray)+arrow(699,151,753)+
-    group('translate(858 28) scale(.68)',skeleton(cyan,false))+
-    label(960,342,'손별 관절 21개',34)+label(960,385,'MediaPipe Hands · 최대 두 손',25,gray)+arrow(1156,151,1215)+
-    rect(1283,0,400,300,'#111e33',line)+rect(1383,0,100,300,'#133135')+
-    repeat(4,i=>path(`M${1283+100*i} 0V300`,line,2)+label(1333+i*100,277,'0'+(i+1),25,i===1?green:gray))+
-    dot(1433,150,18,'none',green,3)+dot(1433,150,7,green)+label(1522,117,'9번',24,green)+
-    label(1483,342,'기준 좌표 복원',34,green)+label(1483,385,'레인 폭 160px',25,gray));
-}
-function handDiagram(){
-  let figure=group('translate(165 85) scale(1.45)',skeleton(cyan));
-  for(const [i,l,x,y] of [[0,'손목  0',690,645],[9,'중지 MCP  9',717,367],[5,'5  MCP',0,405],[6,'6  PIP',0,250],[8,'8  TIP',0,106]]) {
-    const [a,b]=joints[i],px=a*1.45+165,py=b*1.45+85,color=i===9?green:white;
-    figure+=path('M'+px+' '+py+'L'+(x?546:184)+' '+(y-9)+'H'+(x?x-151:112),color,2)+dot(px,py,9,color)+label(x,y,l,25,color,600,x?'end':'start');
-  }
-  return svg(740,690,'0은 손목, 9는 중지 뿌리, 검지의 5, 6, 8은 MCP, PIP, TIP',figure);
-}
 function hit() {
   const X=t=>100+6.3*t,Y=y=>110+(y-210)*10;
   const points=[[0,210],[40,218],[80,234],[120,244]];
@@ -157,20 +131,6 @@ const peaks=[71, 60, 57, 62, 61, 70, 61, 65, 94, 98, 93, 92, 88, 94, 91, 89, 96,
 function wave() {
   return svg(805,110,'Neon Action II의 구간별 최대 진폭',peaks.map((v,i)=>path(`M${i*5.35} ${55-v/2}v${v||1}`,i<40?purple:cyan,3)).join(''));
 }
-function projection() {
-  const x=(i,d)=>400+(i-2)*179*(.4+.6*d),y=d=>66+485*d;
-  return svg(929,675,'같은 시간 간격의 네 위치를 보여 주는 노트 원근 투영 설명도',
-    label(400,15,'같은 시간 간격으로 본 노트 위치',24,gray)+
-    repeat(5,i=>path(`M${x(i,0)} 66 L${x(i,1)} 551`,line,3))+
-    repeat(4,i=>{const p=i/3,d=.45*p+.55*p*p,s=.4+.6*d;
-      return path(`M${x(0,d)} ${y(d)}H${x(4,d)}`,line,1.5)+
-        rect(x(1.5,d)-69*s,y(d)-22*s,138*s,44*s,cyan,'none',6)+
-        path(`M${x(4,d)+12} ${y(d)}H785`,line,2,'none','stroke-dasharray="4 6"')+
-        label(805,y(d)+8,['1.95초 전','1.30초 전','0.65초 전','도착'][i],26,white,500,'start');
-    })+
-    repeat(4,i=>rect(x(i+.5,1)-78,519,156,64,i===1?'#28e7ff38':'#111a2d77',i===1?cyan:line,10)+label(x(i+.5,1),630,'0'+(i+1),25,gray))+
-    label(x(1.5,1),496,'PERFECT',31,white,800));
-}
 function gap(){
   return svg(850,312,'23.190초와 23.367초의 간격은 177ms로 웹캠의 같은 레인 재입력 간격 200ms보다 23ms 짧음',
     rect(65,110,720,48,'#153342')+rect(702,110,83,48,'#492334')+
@@ -180,13 +140,12 @@ function gap(){
     path('M65 198V211H785V198',gray,2)+label(425,263,'웹캠 재입력 제한 200ms',30));
 }
 const artwork={cover,tap:()=>action('tap'),hold:()=>action('hold'),chord:()=>action('chord'),
-  flow,vision,joints:handDiagram,hit,timeline,wave,projection,gap};
+  flow,hit,timeline,wave,gap};
 document.querySelectorAll('[data-art]').forEach(el=>{el.innerHTML=artwork[el.dataset.art]();});
 document.querySelectorAll('[data-bars]').forEach(chart=>{
   const values=chart.dataset.bars.split(',').map(Number);
   chart.innerHTML=values.map((n,i)=>{
-    const parts=n===428?[392,18,18]:[n];
-    const bars=parts.map(v=>`<i style="width:${100*v/Math.max(...values)}%"></i>`).join('');
+    const bars=`<i style="width:${100*n/Math.max(...values)}%"></i>`;
     return `<div class="bar">${['EASY','NORMAL','HARD'][i]}<div class="track">${bars}</div><strong>${n.toLocaleString('en-US')}</strong></div>`;
   }).join('');
 });
