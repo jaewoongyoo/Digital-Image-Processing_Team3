@@ -16,7 +16,7 @@ from interface.game_ui import draw, PadEffects
 from interface.song_select import select_chart
 from interface.title_screen import show as show_title
 from vision import webcam
-from interface.display import open_canvas, present, window_layout
+from interface.display import open_canvas, present
 from settings import START_CUE_SECONDS
 
 
@@ -53,28 +53,16 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
             if Path(chart['audio']).resolve() == demo_path.resolve() and not demo_path.exists():
                 create_demo(demo_path)
             audio = AudioManager(chart['audio'])
-            if keyboard:
-                play(chart['notes'], audio, None, audio_offset_ms / 1000,
-                     auto_start=True, screen=title)
-                break
-            size, position = window_layout()
-            pygame.display.quit()
-            cv2.namedWindow('Hand Beat', cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
-            cv2.resizeWindow('Hand Beat', *size)
-            cv2.moveWindow('Hand Beat', *position)
+            # Keep the same SDL window alive across menu and gameplay transitions.
             if camera is not None:
                 webcam.enable_thumb('play')  # 플레이 중: 엄지 아래(뒤로가기)만 인식, 주먹 HOLD는 그대로
             result = play(chart['notes'], audio, camera, audio_offset_ms / 1000,
-                          camera_requested=not keyboard, auto_start=True)
+                          camera_requested=not keyboard, auto_start=True, screen=title)
             if result != 'back':
                 break
             # 엄지 아래로 뒤로가기: 곡 선택 화면으로 돌아간다
             audio.close()
             audio = None
-            cv2.destroyWindow('Hand Beat')
-            pygame.display.init()
-            title = open_canvas()
-            pygame.display.set_caption('Hand Beat')
             if camera is not None:
                 webcam.enable_thumb(True)
     except (OSError, ValueError, KeyError, RuntimeError, cv2.error, pygame.error) as exc:
@@ -88,8 +76,6 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
         if audio is not None:
             audio.close()
         pygame.quit()
-        if not keyboard:
-            cv2.destroyAllWindows()
     return 0
 
 
@@ -137,8 +123,9 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
             return 'back'
 
         now = stamp - start
-        hand_actions, held_fists = detector.update(hands, stamp)
-        keyboard_actions = [(None, lane, None) for lane in controls.pressed]
+        holding_hand = game.active['hand'] if game.active is not None else None
+        hand_actions, held_fists = detector.update(hands, stamp, holding_hand=holding_hand)
+        keyboard_actions = [(None, lane, None) for lane in controls.pressed] if keyboard_enabled else []
         actions = keyboard_actions + hand_actions
         down = pygame.key.get_pressed() if keyboard_enabled and state == 'playing' else None
         pressed_lanes = {lane for lane, key in enumerate(keyboard_input.LANE_KEYS)
@@ -185,6 +172,7 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
             surface = pygame.image.frombuffer(image, (640, 480), 'BGR')
             screen.blit(surface, (0, 0))
             present(screen)
-            clock.tick(90)
+            if not camera_mode:
+                clock.tick(90)
         else:
             cv2.imshow('Hand Beat', image)

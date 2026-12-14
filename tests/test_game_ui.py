@@ -11,6 +11,19 @@ from interface.note_motion import project_x
 
 
 class GameUITests(unittest.TestCase):
+    def test_verdict_stays_visible_then_fades_back_to_the_stage(self):
+        effects = PadEffects()
+        effects.popups = [(0., (0,), 'PERFECT', 300)]
+        background = np.full((480, 640, 3), 70, np.uint8)
+        def contrast(age):
+            frame = background.copy()
+            draw_judgements(frame, effects, age)
+            return int(frame.max()) - 70
+
+        self.assertGreater(contrast(.48), contrast(.60))
+        self.assertGreater(contrast(.60), 0)
+        self.assertEqual(contrast(.65), 0)
+
     def test_score_and_miss_popups_stay_in_the_actual_lane(self):
         frame = np.zeros((480, 640, 3), np.uint8)
         for lane in range(4):

@@ -126,7 +126,7 @@ class HandMotionDetector:
             tap_listener(lane, timestamp)
         return True
 
-    def update(self, hands, timestamp):
+    def update(self, hands, timestamp, *, holding_hand=None):
         actions = []
         seen = {hand['label'] for hand in hands}
         # 방금 화면에서 사라진 손: 빠르게 내려가던 중이었다면 HIT로 인정
@@ -145,7 +145,8 @@ class HandMotionDetector:
         for hand in hands:
             label, shape = hand['label'], hand['shape']
             point = hand['center']
-            if shape == 'OPEN':
+            # A misread holding hand must not consume the free hand's lane cooldown.
+            if shape == 'OPEN' and label != holding_hand:
                 strike = self.open_hands.get(label)
                 if strike is None:
                     strike = GestureDetector()
@@ -157,7 +158,7 @@ class HandMotionDetector:
                 lane = hand_lane(point)
                 if lane is not None:
                     held_fists[label] = lane
-                    if label in self.open_hands:
+                    if label != holding_hand and label in self.open_hands:
                         actions.append(('hold', lane, label))
             if DEBUG_GESTURE and shape != 'OPEN':
                 print(f"[gesture] {label} 모양={shape} (OPEN이 아니면 내려치기 판정을 하지 않음)")

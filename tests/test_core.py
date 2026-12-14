@@ -44,7 +44,7 @@ class CoreTests(unittest.TestCase):
         detector.update([left, right], 0.0)
         self.assertEqual(detector.update([dict(left, center=(80, 440)),
                                           dict(right, center=(560, 415))], 0.1),
-                         ([('tap', 0, 'Left')], {}))
+                         ([('tap', 0, 'Left'), ('tap', 3, 'Right')], {}))
         self.assertEqual(detector.update([dict(right, center=(560, 430))], 0.2), ([], {}))
         detector.update([right], 0.3)
         self.assertEqual(detector.update([dict(right, center=(560, 440))], 0.4),
@@ -70,7 +70,11 @@ class CoreTests(unittest.TestCase):
                     for pip, tip in ((6, 8), (10, 12), (14, 16), (18, 20)):
                         points[pip].y = direction
                         points[tip].y = tip_distance * direction
-                    self.assertEqual(HandShapeTracker.get_hand_state(SimpleNamespace(landmark=points)), expected)
+                    tracker = HandShapeTracker.__new__(HandShapeTracker)
+                    tracker.confirmed_shape = {'Left': 'OPEN'}
+                    tracker.release_streak = {'Left': 0}
+                    shape = tracker.update_shape('Left', SimpleNamespace(landmark=points), dy=0)
+                    self.assertEqual(shape, expected)
 
     def test_hold_and_single_judgement(self):
         game = GameManager([dict(id=1, type='hold', lane=1, time=1., duration=1.)])
@@ -92,14 +96,34 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(game.counts['MISS'], 2)
         self.assertEqual(game.combo, 0)
 
-    def test_releasing_fist_before_the_end_misses_within_tracking_grace(self):
+    def test_releasing_fist_misses_after_release_grace(self):
         game = GameManager([dict(id=1, type='hold', lane=1, time=1., duration=1.)])
         game.hit(1, 1., kind='hold', hand='Left')
-        game.update(1.05, None)
+        game.update(1.08, 1)
         self.assertIsNotNone(game.active)
         game.update(1.1, None, hold_released=True)
+        game.update(1.25, None, hold_released=True)
+        self.assertIsNotNone(game.active)
+        game.update(1.251, None, hold_released=True)
         self.assertIsNone(game.active)
         self.assertEqual(game.counts['MISS'], 1)
+
+    def test_misread_holding_hand_cannot_block_opposite_tap(self):
+        for owner, free in [('Left', 'Right'), ('Right', 'Left')]:
+            with self.subTest(owner=owner):
+                detector = HandMotionDetector()
+                game = GameManager([dict(id=1, type='hold', lane=1, time=1., duration=.3),
+                                    dict(id=2, type='tap', lane=2, time=1.1)])
+                game.hit(1, 1., kind='hold', hand=owner)
+                for t, y in [(1.05, 300), (1.1, 440)]:
+                    hands = [dict(label=h, shape='OPEN', center=(400, y)) for h in (owner, free)]
+                    actions, fists = detector.update(hands, t, holding_hand=owner)
+                    game.update(t, fists.get(owner), hold_released=True)
+                self.assertEqual(actions, [('tap', 2, free)])
+                self.assertTrue(game.hit(2, 1.1, kind='tap', hand=free))
+                game.update(1.2, 1)
+                game.update(1.3, 1)
+                self.assertEqual(game.success, {'hold': 1, 'tap': 1})
 
     def test_tap_during_hold_requires_the_free_hand_or_a_second_lane_key(self):
         notes = [dict(id=1, type='hold', lane=1, time=1., duration=1.),
@@ -175,10 +199,16 @@ class CoreTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'overlapping notes'):
                         load_chart(path)
 
+    def test_chord_accepts_180ms_between_hands(self):
+        game = GameManager([dict(id=1, type='chord', lanes=[0, 3], time=1.)])
+        game.hit(3, 0.92, kind='tap', hand='Right')
+        game.hit(0, 1.10, kind='tap', hand='Left')
+        self.assertEqual(game.score, 600)
+
     def test_chord_timing_outside_pair_window_misses(self):
         game = GameManager([dict(id=1, type='chord', lanes=[0, 3], time=1.)])
         game.hit(0, 0.92, kind='tap', hand='Left')
-        game.hit(3, 1.04, kind='tap', hand='Right')
+        game.hit(3, 1.101, kind='tap', hand='Right')
         game.update(1.21, None)
         self.assertEqual(game.score, 0)
         self.assertEqual(game.counts['MISS'], 1)

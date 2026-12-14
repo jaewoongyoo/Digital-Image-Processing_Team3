@@ -13,6 +13,7 @@ from interface.virtual_hands import draw_virtual_hand
 from settings import HIT_Y
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
+JUDGEMENT_SECONDS = .65
 HAND_CONNECTIONS = ((0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7),
                     (7, 8), (5, 9), (9, 10), (10, 11), (11, 12), (9, 13),
                     (13, 14), (14, 15), (15, 16), (13, 17), (0, 17),
@@ -210,7 +211,7 @@ class PadEffects:
                     self.trigger(lane, timestamp)
             self.last_sequence = event['sequence']
         self.bursts = [event for event in self.bursts if timestamp - event[0] < .32][-24:]
-        self.popups = [event for event in self.popups if timestamp - event[0] < .45][-24:]
+        self.popups = [event for event in self.popups if timestamp - event[0] < JUDGEMENT_SECONDS][-24:]
         self.score, self.combo = game.score, game.combo
 
 
@@ -219,17 +220,24 @@ def draw_judgements(frame, effects, timestamp):
     occupied = set()
     for start, lanes, grade, points in reversed(effects.popups):
         age = timestamp - start
-        if not 0 <= age < .45 or occupied.intersection(lanes):
+        if not 0 <= age < JUDGEMENT_SECONDS or occupied.intersection(lanes):
             continue
         occupied.update(lanes)
-        y = 382 - round(14 * age / .45)
+        y = 382 - round(12 * age / JUDGEMENT_SECONDS)
         pad_x = sum(lane * 160 + 80 for lane in lanes) / len(lanes)
         x = project_x(pad_x, y)
-        fade = min(1., (.45 - age) / .15)
-        color = tuple(int(v * fade) for v in C[grade])
-        ink(frame, grade, x, y, .43 + .06 * max(0, 1 - age / .1), color, centered=True)
+        fade = min(1., (JUDGEMENT_SECONDS - age) / .16)
+        color = C[grade]
+        scale = .64 + .07 * max(0, 1 - age / .12)
+        # Blend only the popup area so the outline fades with the letters.
+        region = frame[y - 24:y + 24, x - 60:x + 60]
+        if fade < 1:
+            original = region.copy()
+        ink(frame, grade, x, y, scale, color, thickness=2, centered=True)
         if points > 0:
-            ink(frame, f'+{points}', x, y + 18, .30, color, centered=True)
+            ink(frame, f'+{points}', x, y + 17, .44, color, centered=True)
+        if fade < 1:
+            cv2.addWeighted(region, fade, original, 1 - fade, 0, region)
 
 
 def draw_receptors(frame, active_lane, strengths=None, *, held_lanes=(), timestamp=0,
@@ -496,11 +504,12 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
     draw_hud(frame, game, hands, fps, camera_status, effects, stamp)
     if state == 'playing' and effects:
         combo_sparks(frame, effects.combo_tier, stamp - effects.combo_at)
-        draw_judgements(frame, effects, stamp)
     draw_overlay(frame, game, now, state, camera_status)
     if state == 'playing' and start_cue:
         glow(frame, 320, 208, 105, 45, C['tap'], .30)
         ink(frame, 'START', 320, 226, 1.65, C['text'], 3, True)
     if state != 'result':
         draw_hands(frame, hands, ready_hands)
+    if state == 'playing' and effects:
+        draw_judgements(frame, effects, stamp)
     return frame

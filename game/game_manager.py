@@ -3,6 +3,9 @@ from collections import deque
 from gesture.judgement import judge
 from settings import CHORD_WINDOW
 
+HOLD_RELEASE_GRACE = 0.15
+HOLD_TRACKING_GRACE = 0.20
+
 
 class GameManager:
     def __init__(self, notes):
@@ -15,6 +18,7 @@ class GameManager:
         self._chord_hits = {}
         self.active = None
         self.last_valid = None
+        self.release_since = None
         self.feedback = "READY"
         self.judgements = deque(maxlen=64)
 
@@ -90,6 +94,7 @@ class GameManager:
             note["state"] = "holding"
             note["grade"] = grade
             self.active, self.last_valid = note, now
+            self.release_since = None
             self.feedback = "HOLDING"
         else:
             self.result(note, grade)
@@ -101,8 +106,13 @@ class GameManager:
             end = note["time"] + note["duration"]
             # Evaluate only the interval through the scheduled end.
             check_time = min(now, end)
-            tracking_lost = check_time - self.last_valid > 0.2 + 1e-9
-            if tracking_lost or (hold_released and now < end):
+            if hold_released and self.release_since is None:
+                self.release_since = now
+            # Only the original fist returning to its lane clears a suspected release.
+            released = (self.release_since is not None and
+                        check_time - self.release_since > HOLD_RELEASE_GRACE + 1e-9)
+            tracking_lost = check_time - self.last_valid > HOLD_TRACKING_GRACE + 1e-9
+            if tracking_lost or released:
                 self.result(note, "MISS")
                 self.active = None
             elif now >= end:
@@ -110,6 +120,7 @@ class GameManager:
                 self.active = None
             elif held_lane == note["lane"]:
                 self.last_valid = check_time
+                self.release_since = None
         for note in self.notes:
             if note["state"] == "pending" and now - note["time"] > 0.2 + 1e-9:
                 self.result(note, "MISS")

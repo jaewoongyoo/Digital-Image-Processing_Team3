@@ -10,6 +10,24 @@ from settings import HIT_Y
 
 
 class SessionTests(unittest.TestCase):
+    def test_thumb_down_returns_from_result_on_shared_canvas(self):
+        audio = Mock()
+        audio.busy.return_value = False
+        frame = np.zeros((480, 640, 3), np.uint8)
+        camera, canvas = object(), Mock()
+        down = [{'thumb': 'DOWN'}]
+        with patch('game.session.time.monotonic', side_effect=[0, 3, 3, 4, 5]), \
+             patch('game.session.keyboard_input.poll_pygame', return_value=KeyboardInput()), \
+             patch('game.session.webcam.read', side_effect=[(frame, []), (frame, down), (frame, down)]), \
+             patch('game.session.HandMotionDetector') as detector, \
+             patch('game.session.draw', return_value=frame) as draw, \
+             patch('game.session.present') as present:
+            detector.return_value.update.return_value = ([], {})
+            result = play([], audio, camera, 0, auto_start=True, screen=canvas)
+        self.assertEqual(draw.call_args.args[3], 'result')
+        self.assertEqual(result, 'back')
+        present.assert_called_with(canvas)
+
     def run_keyboard_hold(self, camera, hands, release=False):
         notes = [dict(id=1, type='hold', lane=1, time=0., duration=0.3)]
         game = GameManager(notes)
@@ -133,7 +151,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(game.counts['MISS'], 1)
 
     def test_two_palm_strikes_complete_chord_and_light_both_pads(self):
-        notes = [dict(id=1, type='chord', lanes=[0, 3], time=0.03)]
+        notes = [dict(id=1, type='chord', lanes=[0, 3], time=0.06)]
         game = GameManager(notes)
         left = dict(label='Left', center=(80, 315), shape='OPEN')
         right = dict(label='Right', center=(560, 315), shape='OPEN')
@@ -144,7 +162,7 @@ class SessionTests(unittest.TestCase):
         controls = [KeyboardInput(begin=True)] + [KeyboardInput()] * 3
         controls.append(KeyboardInput(quit_requested=True))
         with patch('game.session.GameManager', return_value=game), \
-             patch('game.session.time.monotonic', side_effect=[0, 0, 2.95, 3, 3, 3.06]), \
+             patch('game.session.time.monotonic', side_effect=[0, 0, 2.95, 3, 3, 3.12]), \
              patch('game.session.keyboard_input.poll', side_effect=controls), \
              patch('game.session.pygame.key.get_pressed', return_value=dict.fromkeys(LANE_KEYS, False)), \
              patch('game.session.webcam.read', side_effect=[(image, hands) for hands in frames]), \
