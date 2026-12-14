@@ -3,6 +3,7 @@ import sys
 import time
 
 import pygame
+from interface.display import open_canvas, present
 
 from game.sync_offset import (
     MIN_SAMPLES, TARGET_SAMPLES, calculate_offset, record_tap, save_offset,
@@ -18,7 +19,7 @@ def run_calibration(demo_path, profile):
         audio = AudioManager(demo_path)
         pygame.display.init()
         pygame.font.init()
-        screen = pygame.display.set_mode((640, 210))
+        screen = open_canvas((640, 210))
         pygame.display.set_caption('Hand Beat | Sync calibration')
         font = pygame.font.Font(None, 30)
         clock = pygame.time.Clock()
@@ -67,7 +68,7 @@ def run_calibration(demo_path, profile):
                      status, 'R: reset   ESC: exit')
             for index, line in enumerate(lines):
                 screen.blit(font.render(line, True, (232, 240, 255)), (24, 24 + 42 * index))
-            pygame.display.flip()
+            present(screen)
             clock.tick(120)
     except (OSError, pygame.error) as exc:
         print(f'Calibration error: {exc}', file=sys.stderr)

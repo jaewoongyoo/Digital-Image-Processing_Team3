@@ -1,7 +1,7 @@
 """Shared layout in camera coordinates; display scales independently."""
 
-DISPLAY_WIDTH = 960
-DISPLAY_HEIGHT = 720
+DISPLAY_WIDTH = 1280
+DISPLAY_HEIGHT = 960
 START_CUE_SECONDS = 0.55
 HIT_Y = 425
 RESET_Y = 345

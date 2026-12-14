@@ -4,6 +4,7 @@ from pathlib import Path
 from time import monotonic
 
 import pygame
+from interface.display import game_position, present
 
 from game.difficulty import apply_difficulty
 from game.note_manager import load_chart
@@ -103,7 +104,7 @@ def poll_menu(gestures, read_hands, back_button=None):
         if event.type == pygame.QUIT:
             return None
         if (back_button is not None and event.type == pygame.MOUSEBUTTONDOWN
-                and event.button == 1 and back_button.collidepoint(event.pos)):
+                and event.button == 1 and back_button.collidepoint(game_position(event.pos))):
             return monotonic(), 0, False, 0, True
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
@@ -171,7 +172,7 @@ def choose_difficulty(screen, art, fonts, title, track, read_hands):
         if held:
             pygame.draw.rect(canvas, CYAN, (230, 463, round(180 * held / FIST_CONFIRM_SECONDS), 3))
         screen.blit(canvas, (0, 0))
-        pygame.display.flip()
+        present(screen)
         clock.tick(60)
 
 
@@ -206,7 +207,7 @@ def draw(screen, art, fonts, titles, target, position, elapsed, status, held=0):
     if held:
         pygame.draw.rect(canvas, CYAN, (230, 452, round(180 * held / FIST_CONFIRM_SECONDS), 3))
     screen.blit(canvas, (0, 0))
-    pygame.display.flip()
+    present(screen)
 
 
 def draw_disc(canvas, track, offset, impact, elapsed):

@@ -20,12 +20,13 @@ def portrait_lighting():
     for cx, cy, color in ((0, 320, C['tap']), (640, 250, C['chord'])):
         light = np.exp(-((x - cx) / 105) ** 2 - ((y - cy) / 270) ** 2)
         tint += light[..., None] * np.array(color, np.float32) * .16
-    return visibility, tint * (1 - visibility)
+    return np.repeat(visibility, 3, axis=2), tint * (1 - visibility)
 
 
 def portrait_background(frame):
     visibility, tint = portrait_lighting()
-    return np.clip(frame.astype(np.float32) * visibility + tint, 0, 255).astype(np.uint8)
+    lit = cv2.multiply(frame, visibility, dtype=cv2.CV_32F)
+    return cv2.add(lit, tint, dtype=cv2.CV_8U)
 
 
 @lru_cache(maxsize=128)

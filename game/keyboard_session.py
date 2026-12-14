@@ -5,6 +5,7 @@ from pathlib import Path
 from time import monotonic
 
 import pygame
+from interface.display import open_canvas, present
 
 from game.game_manager import GameManager
 from interface.audio_manager import AudioManager, create_demo
@@ -23,7 +24,7 @@ def run(chart_path, audio_offset_ms, demo_path):
     try:
         pygame.display.init()
         pygame.font.init()
-        screen = pygame.display.set_mode((640, 480))
+        screen = open_canvas()
         pygame.display.set_caption('Hand Beat - Keyboard Test')
         if not show_title(screen):
             return 0
@@ -82,7 +83,7 @@ def play(screen, notes, audio, audio_offset, *, auto_start=False):
 
         start_cue = state == 'playing' and stamp - start < START_CUE_SECONDS
         draw(screen, font, game, state, now, held, cue_font, start_cue)
-        pygame.display.flip()
+        present(screen)
         clock.tick(60)
 
 

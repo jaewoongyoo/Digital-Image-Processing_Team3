@@ -39,7 +39,7 @@ def poll(keyboard=True):
         pygame.display.quit()
 
     controls = poll_pygame() if keyboard else KeyboardInput()
-    cvkey = cv2.waitKey(1) & 0xff
+    cvkey = cv2.pollKey() & 0xff
     controls.quit_requested |= cvkey == 27 or cv2.getWindowProperty('Hand Beat', cv2.WND_PROP_VISIBLE) < 1
     controls.reset |= cvkey == ord('r')
     controls.begin |= cvkey == 32

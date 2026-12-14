@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from gesture.gesture_detector import hand_lane
-from interface.ui_theme import COLORS as C, GESTURE_HELP, LANE_KEYS, NOTE_HORIZON_Y
+from interface.ui_theme import COLORS as C, GESTURE_HELP, LANE_KEYS, NOTE_HORIZON_Y, NOTE_APPROACH_SECONDS
 from interface.ui_lighting import combo_rails, combo_sparks, combo_track, glow, portrait_background, stage_trim
 from interface.note_motion import note_scale, project_note, project_x
 from interface.virtual_hands import draw_virtual_hand
@@ -443,16 +443,24 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
         x = active_lane * 160
         tracking = active_lane not in held_lanes
         color = C['tail'] if tracking else C['hold']
-        for y in range(NOTE_HORIZON_Y, 480, 12 if tracking else 1):
-            end_y = min(y + 5, 479)
-            for edge in (x + 2, x + 157):
+        for edge in (x + 2, x + 157):
+            if not tracking:
+                cv2.line(frame, (project_x(edge, NOTE_HORIZON_Y), NOTE_HORIZON_Y),
+                         (edge, HIT_Y), color, 1)
+                cv2.line(frame, (edge, HIT_Y), (edge, 479), color, 1)
+                continue
+            for y in range(NOTE_HORIZON_Y, 480, 12):
+                end_y = min(y + 5, 479)
                 cv2.line(frame, (project_x(edge, y), y), (project_x(edge, end_y), end_y), color, 1)
     strengths = effects.strengths(stamp, held_lanes, input_lanes) if effects else None
     draw_receptors(frame, active_lane, strengths, held_lanes=held_lanes,
                    timestamp=stamp, effects=effects, draw_bursts=False)
     if state == 'playing':
         note_layer = frame.copy()
+        visible_until = now + NOTE_APPROACH_SECONDS + .05
         for note in game.notes:
+            if note['time'] > visible_until:
+                continue
             if note['state'] not in ('pending', 'holding'):
                 continue
             projected_y, scale = project_note(note['time'] - now)

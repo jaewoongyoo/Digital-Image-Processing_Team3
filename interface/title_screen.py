@@ -4,6 +4,7 @@ from random import Random
 from time import monotonic
 
 import pygame
+from interface.display import present
 
 from interface.audio_manager import play_transition_sound
 from gesture.menu_gestures import MenuGestures
@@ -172,7 +173,7 @@ def show(screen, read_hands=None):
             progress = min(1, (now - confirmed_at) / TRANSITION_SECONDS)
             art.draw_transition(screen, progress)
             if progress == 1:
-                pygame.display.flip()
+                present(screen)
                 return True
-        pygame.display.flip()
+        present(screen)
         clock.tick(60)
