@@ -99,12 +99,13 @@ def draw_note(frame, x, y, kind='tap', scale=1.):
     for dx in (-35, 35):
         glow(frame, x + round(dx * scale), y - size(19),
              round(9 * light_scale), round(25 * light_scale), color, .20)
-    rounded_rect(frame, x - size(52), y - size(10), x + size(52), y + size(10), size(10),
+    outer, inner, highlight = size(12.1), size(8.8), size(9.9)
+    rounded_rect(frame, x - size(52), y - outer, x + size(52), y + outer, outer,
                  tuple(int(v * .15) for v in color))
-    rounded_rect(frame, x - size(52), y - size(10), x + size(52), y + size(10), size(10), color, 2)
-    rounded_rect(frame, x - size(47), y - size(7), x + size(47), y + size(7), size(7),
+    rounded_rect(frame, x - size(52), y - outer, x + size(52), y + outer, outer, color, 2)
+    rounded_rect(frame, x - size(47), y - inner, x + size(47), y + inner, inner,
                  tuple(int(v * .38) for v in color), 1)
-    cv2.line(frame, (x - size(35), y - size(8)), (x + size(35), y - size(8)),
+    cv2.line(frame, (x - size(35), y - highlight), (x + size(35), y - highlight),
              C['text'], 2 if scale >= .7 else 1, cv2.LINE_AA)
     for dx in (-48, 48):
         cv2.line(frame, (x + round(dx * scale), y - size(3)),

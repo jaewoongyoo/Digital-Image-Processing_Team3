@@ -147,4 +147,4 @@ def draw_note(screen, note, now):
             if end_y < y:
                 pygame.draw.rect(screen, color, (x - 12, end_y, 24, y - end_y))
         if note['state'] == 'pending':
-            pygame.draw.rect(screen, color, (x - 42, y - 7, 84, 14), border_radius=5)
+            pygame.draw.rect(screen, color, (x - 42, y - 9, 84, 18), border_radius=5)

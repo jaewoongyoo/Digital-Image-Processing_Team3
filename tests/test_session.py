@@ -226,8 +226,14 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(game.success['chord'], 1)
         first = show.call_args_list[-2].args[1]
         both = show.call_args_list[-1].args[1]
-        self.assertGreater(int(both[HIT_Y - 4, 560, 0]), int(first[HIT_Y - 4, 560, 0]))
-        self.assertGreater(int(both[HIT_Y - 4, 80, 0]), 100)
+
+        # Sample the pad below its center, away from the incoming note rim and lane number.
+        def brightness(frame, x):
+            return frame[HIT_Y + 3:HIT_Y + 10, x + 18:x + 38, 0].mean()
+
+        self.assertGreater(brightness(both, 560), brightness(first, 560))
+        for x in (80, 560):
+            self.assertGreater(brightness(both, x), 100)
 
     def test_camera_frame_loss_keeps_keyboard_play_available(self):
         notes = [dict(id=1, type='tap', lane=1, time=0.)]
