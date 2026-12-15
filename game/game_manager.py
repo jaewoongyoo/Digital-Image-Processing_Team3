@@ -1,10 +1,15 @@
 from collections import deque
 
-from gesture.judgement import judge
+from gesture.judgement import CAMERA_HOLD_WINDOW, GOOD_WINDOW, judge
 from settings import CHORD_WINDOW
 
-HOLD_RELEASE_GRACE = 0.15
-HOLD_TRACKING_GRACE = 0.20
+HOLD_RELEASE_GRACE = 0.22
+HOLD_TRACKING_GRACE = 0.28
+KEY_RELEASE_GRACE = 0.20
+
+
+def _good_window(note, camera):
+    return CAMERA_HOLD_WINDOW if camera and note["type"] == "hold" else GOOD_WINDOW
 
 
 class GameManager:
@@ -62,7 +67,7 @@ class GameManager:
         candidates = []
         for note in self.notes:
             error = abs(note["time"] - now)
-            if note["state"] != "pending" or error > 0.2 + 1e-9:
+            if note["state"] != "pending" or error > _good_window(note, hand is not None) + 1e-9:
                 continue
             note_type = note["type"]
             if self.active is not None and note_type != "tap":
@@ -88,7 +93,7 @@ class GameManager:
         if note["type"] == "chord":
             self._chord_hits[note["id"]] = (lane, now, hand)
             return True
-        grade = judge(now - note["time"])
+        grade = judge(now - note["time"], good_window=_good_window(note, hand is not None))
         note["hand"] = hand
         if note["type"] == "hold":
             note["state"] = "holding"
@@ -100,7 +105,7 @@ class GameManager:
             self.result(note, grade)
         return True
 
-    def update(self, now, held_lane, *, hold_released=False):
+    def update(self, now, held_lane, *, hold_released=False, camera_active=False):
         if self.active is not None:
             note = self.active
             end = note["time"] + note["duration"]
@@ -111,7 +116,8 @@ class GameManager:
             # Only the original fist returning to its lane clears a suspected release.
             released = (self.release_since is not None and
                         check_time - self.release_since > HOLD_RELEASE_GRACE + 1e-9)
-            tracking_lost = check_time - self.last_valid > HOLD_TRACKING_GRACE + 1e-9
+            grace = HOLD_TRACKING_GRACE if note["hand"] is not None else KEY_RELEASE_GRACE
+            tracking_lost = check_time - self.last_valid > grace + 1e-9
             if tracking_lost or released:
                 self.result(note, "MISS")
                 self.active = None
@@ -122,7 +128,8 @@ class GameManager:
                 self.last_valid = check_time
                 self.release_since = None
         for note in self.notes:
-            if note["state"] == "pending" and now - note["time"] > 0.2 + 1e-9:
+            if (note["state"] == "pending" and
+                    now - note["time"] > _good_window(note, camera_active) + 1e-9):
                 self.result(note, "MISS")
 
     @property

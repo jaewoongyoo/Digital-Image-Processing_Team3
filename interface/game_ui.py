@@ -305,7 +305,7 @@ def draw_receptors(frame, active_lane, strengths=None, *, held_lanes=(), timesta
                 cv2.circle(frame, (px, py), 1, C['text'], -1, cv2.LINE_AA)
 
 
-def draw_hands(frame, hands, ready_hands):
+def draw_hands(frame, hands, ready_hands, *, active_hold=None):
     skeleton = frame.copy()
     for hand in hands:
         if hand.get('avatar', False):
@@ -334,7 +334,8 @@ def draw_hands(frame, hands, ready_hands):
         ready = label in ready_hands
         if ready:
             cv2.circle(frame, (x, y), 15, C['tap'], 1, cv2.LINE_AA)
-        lane = hand_lane((x, y))
+        owner = active_hold is not None and label == active_hold['hand'] and shape == 'FIST'
+        lane = hand_lane((x, y), holding_lane=active_hold['lane'] if owner else None)
         badge = f'{label[:1]} {shape}' + (' READY' if ready else '')
         if lane is not None:
             badge += f' / {lane + 1:02}'
@@ -541,7 +542,7 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
     if state == 'playing' and start_cue:
         glow(frame, 320, 208, 105, 45, C['tap'], .30)
         ink(frame, 'START', 320, 226, 1.65, C['text'], 3, True)
-    draw_hands(frame, hands, ready_hands)
+    draw_hands(frame, hands, ready_hands, active_hold=game.active)
     if state == 'playing' and effects:
         draw_judgements(frame, effects, stamp)
     return frame

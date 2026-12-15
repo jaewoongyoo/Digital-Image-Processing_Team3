@@ -124,8 +124,9 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
 
         now = stamp - start
         holding_hand = game.active['hand'] if game.active is not None else None
+        holding_lane = game.active['lane'] if game.active is not None else None
         hand_actions, held_fists = ([], {}) if state == 'result' else detector.update(
-            hands, stamp, holding_hand=holding_hand)
+            hands, stamp, holding_hand=holding_hand, holding_lane=holding_lane)
         keyboard_actions = [(None, lane, None) for lane in controls.pressed] if keyboard_enabled else []
         actions = keyboard_actions + hand_actions
         down = pygame.key.get_pressed() if keyboard_enabled and state == 'playing' else None
@@ -148,7 +149,7 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
                     held_lane = lane
                 elif hand is not None:
                     released = any(observation['label'] == hand for observation in hands)
-            game.update(now, held_lane, hold_released=released)
+            game.update(now, held_lane, hold_released=released, camera_active=camera is not None)
 
             hit_lanes = set()
             for kind, lane, hand in actions:

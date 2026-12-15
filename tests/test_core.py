@@ -186,15 +186,61 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(game.counts['MISS'], 2)
         self.assertEqual(game.combo, 0)
 
+    def test_only_camera_holds_get_a_wider_good_window(self):
+        notes = [dict(id=1, type='hold', lane=1, time=1., duration=1.)]
+        for delta in (-.26, .26):
+            with self.subTest(delta=delta):
+                game = GameManager(notes)
+                game.update(1 + delta, None, camera_active=True)
+                self.assertFalse(game.hit(1, 1 + delta))
+                self.assertTrue(game.hit(1, 1 + delta, kind='hold', hand='Left'))
+                for i in range(8, 21):
+                    if i / 10 > 1 + delta:
+                        game.update(i / 10, 1)
+                self.assertEqual(game.counts['GOOD'], 1)
+                self.assertEqual(game.score, 400)
+
+        game = GameManager(notes + [dict(id=2, type='tap', lane=2, time=1.)])
+        self.assertFalse(game.hit(1, .739, kind='hold', hand='Left'))
+        self.assertFalse(game.hit(2, 1.201, kind='tap', hand='Right'))
+        game.update(1.201, None, camera_active=True)
+        self.assertEqual(game.counts['MISS'], 1)
+        game.update(1.261, None, camera_active=True)
+        self.assertEqual(game.counts['MISS'], 2)
+
+    def test_camera_hold_recovers_short_interruptions_only(self):
+        for released, gap, success in [(False, .28, True), (False, .281, False),
+                                       (True, .24, True), (True, .241, False)]:
+            with self.subTest(released=released, gap=gap):
+                game = GameManager([dict(id=1, type='hold', lane=1, time=1., duration=.65)])
+                game.hit(1, 1., kind='hold', hand='Right')
+                game.update(1.02, None, hold_released=released)
+                game.update(1.18, None, hold_released=released)
+                game.update(1 + gap, 1)
+                game.update(1.45, 1)
+                game.update(1.66, 1)
+                self.assertEqual(game.score, 600 if success else 0)
+                self.assertEqual(game.counts['MISS'], 0 if success else 1)
+
+    def test_only_holding_fist_can_drift_24_pixels_across_lane_edges(self):
+        for x, expected in [(135, 0), (136, 1), (343, 1), (344, 2)]:
+            with self.subTest(x=x):
+                detector = HandMotionDetector()
+                owner = dict(label='Left', shape='FIST', center=(x, 200))
+                free = dict(owner, label='Right')
+                actions, fists = detector.update([owner, free], 1., holding_hand='Left', holding_lane=1)
+                self.assertEqual(actions, [])
+                self.assertEqual(fists, {'Left': expected, 'Right': x // 160})
+
     def test_releasing_fist_misses_after_release_grace(self):
         game = GameManager([dict(id=1, type='hold', lane=1, time=1., duration=1.)])
         game.hit(1, 1., kind='hold', hand='Left')
         game.update(1.08, 1)
         self.assertIsNotNone(game.active)
         game.update(1.1, None, hold_released=True)
-        game.update(1.25, None, hold_released=True)
+        game.update(1.32, None, hold_released=True)
         self.assertIsNotNone(game.active)
-        game.update(1.251, None, hold_released=True)
+        game.update(1.321, None, hold_released=True)
         self.assertIsNone(game.active)
         self.assertEqual(game.counts['MISS'], 1)
 

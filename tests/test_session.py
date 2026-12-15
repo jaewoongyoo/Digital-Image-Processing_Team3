@@ -112,6 +112,23 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(game.counts['MISS'], 1)
         self.assertEqual(game.success['hold'], 0)
 
+    def test_late_camera_hold_stays_lit_across_lane_edge_and_recovers_tracking(self):
+        notes = [dict(id=1, type='hold', lane=1, time=0., duration=1.)]
+        frame = np.zeros((480, 640, 3), np.uint8)
+        fist = dict(label='Left', center=(319, 230), shape='FIST')
+        edge = dict(fist, center=(332, 230))
+        hands = [[dict(fist, shape='OPEN')], [fist], [edge], [edge], [], [edge], [fist], []]
+        controls = [KeyboardInput()] * 7 + [KeyboardInput(quit_requested=True)]
+        times = [0, 3, 3, 3.24, 3.4, 3.6, 3.72, 3.86, 4.01]
+        with patch('game.session.time.monotonic', side_effect=times), \
+             patch('game.session.keyboard_input.poll', side_effect=controls), \
+             patch('game.session.webcam.read', side_effect=[(frame, h) for h in hands]), \
+             patch('game.session.draw') as draw, patch('game.session.cv2.imshow'):
+            play(notes, Mock(), object(), 0, auto_start=True)
+        self.assertEqual([c.args[7] for c in draw.call_args_list[1:6]],
+                         [{1}, {1}, {1}, set(), {1}])
+        self.assertEqual(draw.call_args.args[1].score, 400)
+
     def test_camera_hold_uses_active_lane_when_both_hands_are_closed(self):
         notes = [dict(id=1, type='hold', lane=1, time=0., duration=0.3)]
         game = GameManager(notes)

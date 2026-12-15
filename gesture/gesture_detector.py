@@ -27,6 +27,7 @@ REARM_TIME = 0.35           # 또는 친 뒤 이 시간(초)이 지나면 다시
 LANE_MIN_INTERVAL = 0.15    # 같은 레인의 HIT 사이 최소 간격(초). 손이 달라도 적용
 STRIKE_MIN_Y = 0            # 0이면 높이 제한 없음. 화면 위쪽에서의 큰 동작을 무시하려면 예: 120
 HOLD_MIN_Y = 0              # 0이면 높이 제한 없음. 화면 위쪽에서 주먹을 쥐어도 HOLD가 되는 게 거슬리면 예: 150
+HOLD_LANE_MARGIN = 24       # 이미 잡은 롱노트에만 허용하는 좌우 흔들림(px)
 HAND_LOST_HIT = True        # 빠르게 내려가다 카메라 밖으로 나가 끊긴 경우도 HIT로 인정
 LOST_STRIKE_SPEED = 170     # 끊기기 직전 속도(px/s)가 이 이상이고
 LOST_MIN_STROKE_PX = 12     # 이만큼은 내려온 상태였고
@@ -153,10 +154,14 @@ class GestureDetector:
         return None
 
 
-def hand_lane(center):
+def hand_lane(center, *, holding_lane=None):
     """손이 화면 안에 있으면 그 손이 있는 레인(0~3), 아니면 None. (높이 제한은 HOLD_MIN_Y)"""
     x, y = center
     if 0 <= x < 640 and max(0, HOLD_MIN_Y) <= y < 480:
+        if holding_lane is not None:
+            offset = x - holding_lane * 160
+            if -HOLD_LANE_MARGIN <= offset < 160 + HOLD_LANE_MARGIN:
+                return holding_lane
         return int(x // 160)
     return None
 
@@ -176,7 +181,7 @@ class HandMotionDetector:
             tap_listener(lane, timestamp)
         return True
 
-    def update(self, hands, timestamp, *, holding_hand=None):
+    def update(self, hands, timestamp, *, holding_hand=None, holding_lane=None):
         actions = []
         seen = {hand['label'] for hand in hands}
         # 방금 화면에서 사라진 손: 빠르게 내려가던 중이었다면 HIT로 인정
@@ -215,7 +220,7 @@ class HandMotionDetector:
                 if lane is not None and self._accept(lane, captured_at):
                     actions.append(('tap', lane, label))
             elif shape == 'FIST':
-                lane = hand_lane(point)
+                lane = hand_lane(point, holding_lane=holding_lane if label == holding_hand else None)
                 if lane is not None:
                     held_fists[label] = lane
                     if label != holding_hand and label in self.open_hands:
