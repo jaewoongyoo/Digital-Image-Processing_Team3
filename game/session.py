@@ -69,10 +69,11 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
         print(f'Hand Beat error: {exc}', file=sys.stderr)
         return 1
     finally:
-        if camera is not None:
-            camera.release()
+        # The tracking thread may still be inside VideoCapture.read().
         if not keyboard:
             webcam.close()
+        if camera is not None:
+            camera.release()
         if audio is not None:
             audio.close()
         pygame.quit()

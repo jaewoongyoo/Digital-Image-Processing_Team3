@@ -4,12 +4,20 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from game.game_manager import GameManager
-from game.session import play
+from game.session import play, run
 from interface.keyboard_input import KeyboardInput, LANE_KEYS
 from settings import HIT_Y
 
 
 class SessionTests(unittest.TestCase):
+    def test_camera_worker_stops_before_release(self):
+        order = Mock()
+        with patch('game.session.cv2.VideoCapture', return_value=order.camera), \
+             patch('game.session.webcam', order.webcam), patch('game.session.pygame'), \
+             patch('game.session.open_canvas'), patch('game.session.show_title', return_value=False):
+            self.assertEqual(run(None, False, 0, 0, None), 0)
+        self.assertEqual([call[0] for call in order.mock_calls[-2:]], ['webcam.close', 'camera.release'])
+
     def test_thumb_down_returns_from_result_on_shared_canvas(self):
         audio = Mock()
         audio.busy.return_value = False

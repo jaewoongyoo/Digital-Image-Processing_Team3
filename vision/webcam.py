@@ -316,7 +316,8 @@ class _Worker:
 
     def stop(self):
         self.stop_event.set()
-        self.thread.join(timeout=1.0)
+        # Releasing the camera while read() is in progress can crash OpenCV.
+        self.thread.join()
 
 
 tracker = None
