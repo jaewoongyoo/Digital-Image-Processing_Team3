@@ -7,10 +7,10 @@ import pygame
 from interface.display import present
 
 from interface.audio_manager import play_transition_sound
-from gesture.menu_gestures import MenuGestures
+from gesture.menu_gestures import FIST_CONFIRM_SECONDS
+from interface.menu_camera import MenuCamera
 from interface.keyboard_input import poll_pygame
 
-FIST_CONFIRM_SECONDS = 0.8     # 주먹을 이 시간 동안 유지하면 선택 (엄지 제스처 중 주먹으로 오인식되는 것을 줄이려고 0.25 -> 0.8)
 TRANSITION_SECONDS = 0.59
 BEATS_PER_MINUTE = 144
 SIZE = (640, 480)
@@ -92,7 +92,7 @@ class TitleArt:
         canvas.blit(lights, (0, 0))
         return beat_count, impact
 
-    def draw(self, screen, elapsed, camera_live, held):
+    def draw(self, screen, elapsed, camera, held):
         beat_count, impact = self.draw_stage(elapsed)
         canvas = self.canvas
         for index in range(35):
@@ -104,13 +104,14 @@ class TitleArt:
             pygame.draw.rect(canvas, color, (x, 320 - bar_height, 8, bar_height), border_radius=3)
 
         self.draw_logo(impact)
-        label = self.prompts[camera_live]
+        label = self.prompts[camera.frame is not None]
         opacity = (1 + cos(tau * elapsed / 1.8)) / 2
-        label.set_alpha(255 if held else round(255 * opacity))
+        label.set_alpha(255 if held else round(155 + 100 * opacity))
         canvas.blit(label, label.get_rect(center=(320, 376)))
         if held:
             progress = round(180 * held / FIST_CONFIRM_SECONDS)
             pygame.draw.rect(canvas, CYAN, (230, 397, progress, 3))
+        camera.draw(canvas)
 
         if screen.get_size() == SIZE:
             screen.blit(canvas, (0, 0))
@@ -149,26 +150,23 @@ def show(screen, read_hands=None):
     clock = pygame.time.Clock()
     art = TitleArt()
     started = monotonic()
-    gestures = MenuGestures(require_open=False)   # 시작 화면은 열린 손을 먼저 보일 필요 없음
+    camera = MenuCamera(read_hands, 'title')
     confirmed_at = None
-    camera_live = False
+    held = 0.
 
     while True:
         controls = poll_pygame()
         if controls.quit_requested:
             return False
-        held = 0
         if confirmed_at is None:
-            camera_live, hands = read_hands() if read_hands else (False, [])
-            now = monotonic()
-            _, held = gestures.update(hands, now)     # 주먹을 쥐고 유지한 시간 (한두 프레임 흔들려도 이어서 셈)
+            now, _, held = camera.poll()
             if held >= FIST_CONFIRM_SECONDS or controls.begin:
                 confirmed_at = now
                 held = min(held, FIST_CONFIRM_SECONDS)
                 play_transition_sound()
         else:
             now = monotonic()
-        art.draw(screen, now - started, camera_live, held)
+        art.draw(screen, now - started, camera, held)
         if confirmed_at is not None:
             progress = min(1, (now - confirmed_at) / TRANSITION_SECONDS)
             art.draw_transition(screen, progress)

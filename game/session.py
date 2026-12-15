@@ -37,11 +37,10 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
         title = open_canvas()
         pygame.display.set_caption('Hand Beat')
 
-        def read_title_hands():
-            frame, hands = webcam.read(camera)
-            return frame is not None, hands
+        def read_menu_frame():
+            return webcam.read(camera)
 
-        read_hands = read_title_hands if camera is not None else None
+        read_hands = read_menu_frame if camera is not None else None
         if camera is not None:
             webcam.enable_thumb(True)        # 메뉴: 엄지 좌우 이동 / 엄지 아래 = 뒤로가기
         if not show_title(title, read_hands):

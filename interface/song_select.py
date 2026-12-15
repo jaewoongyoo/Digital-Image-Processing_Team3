@@ -8,9 +8,10 @@ from interface.display import game_position, present
 
 from game.difficulty import apply_difficulty
 from game.note_manager import load_chart
-from gesture.menu_gestures import MenuGestures
+from gesture.menu_gestures import FIST_CONFIRM_SECONDS
 from interface.audio_manager import create_demo, play_transition_sound
-from interface.title_screen import CYAN, PINK, FIST_CONFIRM_SECONDS, TitleArt
+from interface.menu_camera import MenuCamera
+from interface.title_screen import CYAN, PINK, TitleArt, show as show_title
 
 PAGE_TURN_SECONDS = 0.38
 DISC_COLORS = (CYAN, PINK, (161, 128, 255), (255, 174, 85), (103, 249, 190))
@@ -31,28 +32,36 @@ def select_chart(screen, chart_path, demo_path, read_hands=None):
     ) if audio.is_dir() else []
     titles = [preset.get('title', chart_path.stem)] + [path.stem for path in tracks]
     art = TitleArt()
-    fonts = [pygame.font.Font(None, size) for size in (56, 34, 23)]
+    fonts = [pygame.font.Font(None, size) for size in (46 if read_hands else 56, 34, 23)]
     clock = pygame.time.Clock()
     started = monotonic()
     target = 0
     turn_from = 0.0
     turn_started = started
-    gestures = MenuGestures()
+    camera = MenuCamera(read_hands, 'song')
     previewed = None
     preview_error = False
 
     while True:
-        controls = poll_menu(gestures, read_hands)
+        controls = poll_menu(camera)
         if controls is None:
             return None
-        now, direction, confirm, held, _ = controls
+        now, direction, confirm, back = controls
+        if back:
+            if pygame.mixer.get_init():
+                pygame.mixer.music.stop()
+            if not show_title(screen, read_hands):
+                return None
+            camera = MenuCamera(read_hands, 'song')
+            previewed = None
+            continue
         progress = min(1, (now - turn_started) / PAGE_TURN_SECONDS)
         position = turn_from + (target - turn_from) * (1 - (1 - progress) ** 3)
         if direction and len(titles) > 1:
             turn_from, turn_started = position, now
             target += direction
         selected = target % len(titles)
-        if confirm or held >= FIST_CONFIRM_SECONDS:
+        if confirm:
             if pygame.mixer.get_init():
                 pygame.mixer.music.stop()
             play_transition_sound()
@@ -62,7 +71,7 @@ def select_chart(screen, chart_path, demo_path, read_hands=None):
             if difficulty == 'back':
                 turn_from = target
                 turn_started = monotonic()
-                gestures = MenuGestures()
+                camera = MenuCamera(read_hands, 'song')
                 previewed = None
                 continue
             if difficulty is None:
@@ -93,47 +102,49 @@ def select_chart(screen, chart_path, demo_path, read_hands=None):
                 preview_error = True
 
         status = 'Preview unavailable' if preview_error else ''
-        draw(screen, art, fonts, titles, target, position, now - started, status, held)
+        draw(screen, art, fonts, titles, target, position, now - started, status, camera)
         clock.tick(60)
 
 
-def poll_menu(gestures, read_hands, back_button=None):
+def poll_menu(camera):
     direction = 0
     confirm = False
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             return None
-        if (back_button is not None and event.type == pygame.MOUSEBUTTONDOWN
-                and event.button == 1 and back_button.collidepoint(game_position(event.pos))):
-            return monotonic(), 0, False, 0, True
+        if (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                and BACK_BUTTON.collidepoint(game_position(event.pos))):
+            return monotonic(), 0, False, True
         if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_ESCAPE:
-                return None if back_button is None else (monotonic(), 0, False, 0, True)
-            if back_button is not None and event.key == pygame.K_BACKSPACE:
-                return monotonic(), 0, False, 0, True
+            if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                return monotonic(), 0, False, True
             if event.key in (pygame.K_LEFT, pygame.K_UP):
                 direction -= 1
             elif event.key in (pygame.K_RIGHT, pygame.K_DOWN):
                 direction += 1
             elif event.key in (pygame.K_SPACE, pygame.K_RETURN):
                 confirm = True
-    _, hands = read_hands() if read_hands else (False, [])
-    now = monotonic()
-    swipe, held = gestures.update(hands, now)
-    back = back_button is not None and gestures.back        # 주먹 + 엄지 아래 (뒤로가기 버튼이 있는 화면에서만)
-    return now, direction + swipe, confirm or held >= FIST_CONFIRM_SECONDS, held, back
+    now, swipe, held = camera.poll()
+    return now, direction + swipe, confirm or held >= FIST_CONFIRM_SECONDS, camera.gestures.back
+
+
+def draw_back(canvas, camera):
+    x, y = BACK_BUTTON.center
+    color = PINK if camera.gestures.back_progress else CYAN
+    pygame.draw.line(canvas, color, (x - 9, y), (x + 10, y), 3)
+    pygame.draw.lines(canvas, color, False, ((x - 1, y - 8), (x - 9, y), (x - 1, y + 8)), 3)
 
 
 def choose_difficulty(screen, art, fonts, title, track, read_hands):
-    gestures = MenuGestures()
+    camera = MenuCamera(read_hands, 'difficulty')
     clock = pygame.time.Clock()
     started = monotonic()
     selected = DIFFICULTIES.index('normal')
     while True:
-        controls = poll_menu(gestures, read_hands, BACK_BUTTON)
+        controls = poll_menu(camera)
         if controls is None:
             return None
-        now, direction, confirm, held, back = controls
+        now, direction, confirm, back = controls
         if back:
             return 'back'
         selected = (selected + direction) % len(DIFFICULTIES)
@@ -145,9 +156,7 @@ def choose_difficulty(screen, art, fonts, title, track, read_hands):
         canvas = art.canvas
         heading, option, detail = fonts
         text(canvas, 'SELECT DIFFICULTY', heading, (240, 249, 255), (320, 64))
-        x, y = BACK_BUTTON.center
-        pygame.draw.line(canvas, CYAN, (x - 9, y), (x + 10, y), 3)
-        pygame.draw.lines(canvas, CYAN, False, ((x - 1, y - 8), (x - 9, y), (x - 1, y + 8)), 3)
+        draw_back(canvas, camera)
         draw_disc(canvas, track, 0, impact, elapsed)
         text(canvas, title, detail, (225, 236, 253), (320, 343))
         for index, difficulty in enumerate(DIFFICULTIES):
@@ -169,8 +178,8 @@ def choose_difficulty(screen, art, fonts, title, track, read_hands):
             if active:
                 pygame.draw.line(canvas, edge, (left + 15, bottom - 7), (right - 24, bottom - 7), 2)
             text(canvas, difficulty.upper(), option, color, card.center)
-        if held:
-            pygame.draw.rect(canvas, CYAN, (230, 463, round(180 * held / FIST_CONFIRM_SECONDS), 3))
+        camera.draw(canvas, DIFFICULTIES[selected])
+        camera.draw_guide(canvas)
         screen.blit(canvas, (0, 0))
         present(screen)
         clock.tick(60)
@@ -183,7 +192,7 @@ def text(canvas, label, font, color, center, max_width=600):
     canvas.blit(surface, surface.get_rect(center=center))
 
 
-def draw(screen, art, fonts, titles, target, position, elapsed, status, held=0):
+def draw(screen, art, fonts, titles, target, position, elapsed, status, camera=None):
     _, impact = art.draw_stage(elapsed)
     canvas = art.canvas
     heading, song_font, detail = fonts
@@ -201,11 +210,13 @@ def draw(screen, art, fonts, titles, target, position, elapsed, status, held=0):
         pygame.draw.polygon(canvas, CYAN, ((607, 251), (592, 241), (592, 261)))
     selected = target % len(titles)
     text(canvas, titles[selected], song_font, (245, 250, 255), (320, 385), max_width=560)
-    text(canvas, f'{selected + 1} / {len(titles)}', detail, CYAN, (580, 59))
+    text(canvas, f'{selected + 1} / {len(titles)}', detail, CYAN, (320, 91))
     if status:
-        text(canvas, status, detail, (225, 236, 253), (320, 433))
-    if held:
-        pygame.draw.rect(canvas, CYAN, (230, 452, round(180 * held / FIST_CONFIRM_SECONDS), 3))
+        text(canvas, status, detail, (225, 236, 253), (320, 421))
+    if camera:
+        draw_back(canvas, camera)
+        camera.draw(canvas)
+        camera.draw_guide(canvas)
     screen.blit(canvas, (0, 0))
     present(screen)
 
