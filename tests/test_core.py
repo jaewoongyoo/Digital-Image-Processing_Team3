@@ -25,6 +25,96 @@ class CoreTests(unittest.TestCase):
         detector.update(None, 0.3)
         self.assertIsNone(detector.update((80, 450), 0.4))
 
+    def test_fast_strikes_after_a_pause(self):
+        # A pause dilutes the 180 ms speed below the ordinary 230 px/s threshold.
+        for descent in ([230], [215, 230], [224], [210, 220, 230]):
+            with self.subTest(descent=descent):
+                detector = GestureDetector()
+                hits = [detector.update((240, y), i / 30)
+                        for i, y in enumerate([200] * 6 + descent)]
+                self.assertLess(detector.vy, 230)
+                self.assertEqual(hits, [None] * (len(hits) - 1) + [1])
+
+    def test_fast_strike_rejects_jitter_small_spikes_and_slow_motion(self):
+        for descent in ([204, 197, 202, 198], [220, 200], [202, 225, 200],
+                        [205, 210, 215, 220, 225, 230], [213, 227]):
+            with self.subTest(descent=descent):
+                detector = GestureDetector()
+                for i, y in enumerate([200] * 6 + list(descent)):
+                    self.assertIsNone(detector.update((240, y), i / 30))
+
+    def test_fast_strike_counts_each_camera_frame_once(self):
+        detector = HandMotionDetector()
+        actions = []
+        # Three renders per capture. Duplicating the intermediate point would
+        # hide the two-step descent, and an old frame must not start a new hit.
+        for i, y in enumerate([200] * 6 + [215, 230, 275, 300, 200]):
+            palm = dict(label='Left', center=(80, y), shape='OPEN', captured_at=i / 30)
+            for j in range(3):
+                actions.extend(detector.update([palm], 10 + i / 30 + j / 90)[0])
+            if i == 7:
+                self.assertEqual(actions, [('tap', 0, 'Left')])
+        stale = dict(palm, center=(80, 300), captured_at=7 / 30)
+        self.assertEqual(detector.update([stale], 11)[0], [])
+        self.assertEqual(actions, [('tap', 0, 'Left')])
+
+    def test_fast_strike_uses_camera_time_and_respects_lane_cooldown(self):
+        detector = HandMotionDetector()
+        hits = []
+        for i, y in enumerate([200] * 6 + [230, 200, 230, 200, 200, 200, 200, 200, 230]):
+            palm = dict(label='Right', center=(560, y), shape='OPEN', captured_at=i / 30)
+            actions, _ = detector.update([palm], i / 30)
+            if actions:
+                hits.append(i)
+        self.assertEqual(hits, [6, 14])
+
+    def test_rebound_rearms_from_bottom_without_counting_the_upstroke(self):
+        for interval, expected in ((.149, []), (.150, [('tap', 0, 'Left')])):
+            with self.subTest(interval=interval):
+                detector = HandMotionDetector()
+                def tap(t, y):
+                    palm = dict(label='Left', center=(80, y), shape='OPEN', captured_at=t)
+                    return detector.update([palm], t + .02)[0]
+                self.assertEqual(tap(0, 200), [])
+                self.assertEqual(tap(.03, 235), [('tap', 0, 'Left')])
+                self.assertEqual(tap(.07, 320), [])
+                self.assertEqual(tap(.11, 300), [])
+                self.assertTrue(detector.open_hands['Left'].ready)
+                self.assertEqual(tap(.03 + interval, 335), expected)
+
+    def test_tracking_gap_recovers_only_a_recent_open_hand_in_the_same_lane(self):
+        palm = dict(label='Left', center=(80, 200), shape='OPEN')
+        down = dict(palm, center=(80, 230))
+        for hand, gap, expected in (
+            (down, .067, [('tap', 0, 'Left')]),
+            (down, .100, []),
+            (dict(down, center=(240, 230)), .067, []),
+            (dict(down, label='Right'), .067, []),
+            (dict(down, shape='FIST'), .067, []),
+        ):
+            with self.subTest(hand=hand, gap=gap):
+                detector = HandMotionDetector()
+                for i in range(6):
+                    detector.update([palm], i / 30)
+                self.assertEqual(detector.update([], .2)[0], [])
+                self.assertEqual(detector.update([hand], 5 / 30 + gap)[0], expected)
+
+    def test_tracking_gap_does_not_repeat_an_already_counted_strike(self):
+        detector = HandMotionDetector()
+        palm = dict(label='Right', center=(400, 200), shape='OPEN')
+        detector.update([palm], 0.)
+        # This short stroke is eligible for the tracking-loss fallback only.
+        self.assertEqual(detector.update([dict(palm, center=(400, 214))], .06)[0], [])
+        self.assertEqual(detector.update([], .09)[0], [('tap', 2, 'Right')])
+        self.assertEqual(detector.update([dict(palm, center=(400, 270))], .12)[0], [])
+        self.assertIsNone(detector.open_hands['Right'].bottom_y)
+
+    def test_slow_capture_is_not_a_fast_strike_when_rendered_in_quick_succession(self):
+        detector = HandMotionDetector()
+        for i, (captured, y) in enumerate(((0., 200), (.05, 200), (.09, 200), (.17, 230))):
+            palm = dict(label='Right', center=(560, y), shape='OPEN', captured_at=captured)
+            self.assertEqual(detector.update([palm], 1 + i / 100)[0], [])
+
     def test_fist_starts_hold_once_until_reopened(self):
         detector = HandMotionDetector()
         fist = dict(label='Left', center=(240, 450), shape='FIST')

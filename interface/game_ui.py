@@ -169,9 +169,10 @@ class PadEffects:
         self.popups = []
 
     def strengths(self, timestamp, held_lanes=(), input_lanes=()):
+        # Keep the input flash visible for 60 ms, below the success effect threshold.
         return [max(1.0 if lane in held_lanes else 0.0,
                     .38 if lane in input_lanes else 0.0,
-                    .42 * max(0.0, 1.0 - (timestamp - self.inputs[lane]) / .18),
+                    .60 * min(1., max(0., (.18 - (timestamp - self.inputs[lane])) / .12)),
                     max(0.0, 1.0 - (timestamp - strike) / .3))
                 for lane, strike in enumerate(self.strikes)]
 

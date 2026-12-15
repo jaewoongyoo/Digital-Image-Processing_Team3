@@ -204,6 +204,8 @@ class HandShapeTracker:
         return "RIGHT" if dx > 0 else "LEFT"
 
     def process(self, frame):
+        # Stamp once per camera frame, before the variable cost of hand tracking.
+        captured_at = time.monotonic()
         frame = cv2.flip(frame, 1)
         if frame.shape[1] != FRAME_W or frame.shape[0] != FRAME_H:
             frame = cv2.resize(frame, (FRAME_W, FRAME_H))
@@ -244,6 +246,7 @@ class HandShapeTracker:
                     else:
                         self.thumb_until[hand_label] = -1e9
                 hands_data.append({
+                    "captured_at": captured_at,
                     "label": hand_label,
                     "center": (cx, cy),
                     "shape": shape,

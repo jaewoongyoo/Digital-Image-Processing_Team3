@@ -92,6 +92,7 @@ class GameUITests(unittest.TestCase):
         effects.input(1, 1.3)
         game.update(1.3, None)
         effects.observe(game, 1.3)
+        self.assertAlmostEqual(effects.strengths(1.35)[1], .60)
         self.assertGreater(effects.strengths(1.3)[1], 0)
         self.assertLess(effects.strengths(1.3)[1], 1)
         self.assertEqual(effects.verdict, 'MISS')
