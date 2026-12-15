@@ -398,32 +398,63 @@ def draw_overlay(frame, game, now, state, camera_status):
                         angle, angle + 110, C['tap'], 2, cv2.LINE_AA)
         ink(frame, str(max(1, ceil(-now))), 320, 230, 2.15, C['text'], 3, True)
         ink(frame, 'GET READY', 320, 288, .43, C['tap'], centered=True)
-    elif state == 'result':
-        panel(frame, (48, 88, 592, 395), C['chord'], .78)
-        glow(frame, 194, 173, 115, 30, C['tap'], .22)
-        glow(frame, 445, 173, 70, 30, C['chord'], .26)
-        ink(frame, 'PERFORMANCE REPORT', 320, 119, .61, centered=True)
-        ink(frame, 'FINAL SCORE', 194, 151, .30, C['muted'], centered=True)
-        ink(frame, 'MAX COMBO', 445, 151, .30, C['muted'], centered=True)
-        ink(frame, f'{game.score:08}', 194, 183, .82, C['tap'], centered=True)
-        ink(frame, f'{game.max_combo:03}', 445, 183, .82, C['chord'], centered=True)
-        cv2.line(frame, (73, 200), (567, 200), C['lane'], 1)
-        for index, grade in enumerate(('PERFECT', 'GOOD', 'MISS')):
-            y = 230 + index * 33
-            ink(frame, grade, 80, y, .40, C[grade])
-            ink(frame, str(game.counts[grade]), 231, y, .45)
-        for index, kind in enumerate(('tap', 'hold', 'chord')):
-            y = 230 + index * 33
-            total = sum(n['type'] == kind for n in game.notes)
-            ink(frame, 'HIT (TAP)' if kind == 'tap' else kind.upper(), 336, y, .37, C[kind])
-            ink(frame, f'{game.success.get(kind, 0)}/{total}', 510, y, .40)
-        ink(frame, 'R  /  BACK TO READY', 320, 344, .47, centered=True)
-        ink(frame, 'ESC  /  EXIT', 320, 373, .31, C['muted'], centered=True)
+
+
+def draw_result(game, camera_live=False, ready=False, progress=0., stamp=0.):
+    """Show the final score independently of the last camera frame and gameplay HUD."""
+    frame = np.full((480, 640, 3), C['background'], np.uint8)
+    for side, color in ((-1, C['tap']), (1, C['chord'])):
+        glow(frame, 320 + side * 185, 90, 260, 200, color, .16)
+        for i in range(23):
+            x = 320 + side * (68 + i * 9)
+            height = round(2 + (22 - i) * (.8 + .65 * sin(i * 1.8 + stamp * 3)))
+            cv2.line(frame, (x, 81 - height), (x, 81 + height), color, 3, cv2.LINE_AA)
+        angle = stamp * 55 + (180 if side == 1 else 0)
+        cv2.ellipse(frame, (320, 81), (47, 47), 0, angle, angle + 171, color, 2, cv2.LINE_AA)
+    for radius in range(41, 15, -5):
+        cv2.circle(frame, (320, 81), radius, C['lane'], 1, cv2.LINE_AA)
+    cv2.circle(frame, (320, 81), 16, C['tail'], -1, cv2.LINE_AA)
+    cv2.circle(frame, (320, 81), 5, C['background'], -1, cv2.LINE_AA)
+
+    ink(frame, 'FINAL SCORE', 320, 171, .68, C['tap'], 2, True)
+    score = f'{game.score:,}'
+    scale = min(3.35, 535 / cv2.getTextSize(score, FONT, 1, 7)[0][0])
+    baseline = 240 + round(10.5 * scale)
+    glow(frame, 320, 240, 290, 86, C['tap'], .17)
+    ink(frame, score, 320, baseline + 4, scale, C['tap'], 7, True)
+    width = cv2.getTextSize(score, FONT, scale, 7)[0][0]
+    cv2.putText(frame, score, (320 - width // 2, baseline), FONT, scale, C['text'], 7, cv2.LINE_AA)
+
+    stats = [('MAX COMBO', game.max_combo, C['tail'])]
+    stats.extend((grade, count, C[grade]) for grade, count in game.counts.items())
+    for index, (label, value, color) in enumerate(stats):
+        x = 113 + 138 * index
+        if index:
+            cv2.line(frame, (x - 69, 310), (x - 69, 352), C['lane'], 1)
+        ink(frame, label, x, 320, .39, color, centered=True)
+        ink(frame, value, x, 352, .8, C['text'], 2, True)
+    for index, kind in enumerate(('tap', 'hold', 'chord')):
+        total = sum(note['type'] == kind for note in game.notes)
+        label = f'{kind.upper()}  {game.success.get(kind, 0)}/{total}'
+        ink(frame, label, 160 + index * 160, 381, .39, C[kind], centered=True)
+
+    prompt = 'Press SPACE to select a song'
+    if camera_live:
+        prompt = 'Hold a fist to select a song' if ready else 'Open your hand, then make a fist to select a song'
+    ink(frame, prompt, 320, 422, .53, C['tap'], centered=True)
+    cv2.line(frame, (200, 435), (440, 435), C['lane'], 2, cv2.LINE_AA)
+    if progress:
+        cv2.line(frame, (200, 435), (200 + round(240 * progress), 435), C['tap'], 3, cv2.LINE_AA)
+    ink(frame, 'SPACE  Song select       R  Retry       ESC  Exit', 320, 463, .37, C['muted'], centered=True)
+    return frame
 
 
 def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), timestamp=None,
-         *, camera_status=None, ready_hands=(), input_lanes=(), start_cue=False):
+         *, camera_status=None, ready_hands=(), input_lanes=(), start_cue=False,
+         result_ready=False, result_progress=0.):
     stamp = time.monotonic() if timestamp is None else timestamp
+    if state == 'result':
+        return draw_result(game, camera_status == 'live', result_ready, result_progress, stamp)
     frame = cv2.resize(frame, (640, 480)) if frame.shape[:2] != (480, 640) else frame
     frame = portrait_background(frame)
     hands = hands if camera_status == 'live' else []
@@ -508,8 +539,7 @@ def draw(frame, game, now, state, hands, fps, effects=None, held_lanes=(), times
     if state == 'playing' and start_cue:
         glow(frame, 320, 208, 105, 45, C['tap'], .30)
         ink(frame, 'START', 320, 226, 1.65, C['text'], 3, True)
-    if state != 'result':
-        draw_hands(frame, hands, ready_hands)
+    draw_hands(frame, hands, ready_hands)
     if state == 'playing' and effects:
         draw_judgements(frame, effects, stamp)
     return frame

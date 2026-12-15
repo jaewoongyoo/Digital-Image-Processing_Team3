@@ -9,6 +9,7 @@ from interface.display import open_canvas, present
 
 from game.game_manager import GameManager
 from interface.audio_manager import AudioManager, create_demo
+from interface.game_ui import draw_result
 from interface.keyboard_input import LANE_KEYS, poll_pygame
 from interface.song_select import select_chart
 from interface.title_screen import show as show_title
@@ -28,13 +29,17 @@ def run(chart_path, audio_offset_ms, demo_path):
         pygame.display.set_caption('Hand Beat - Keyboard Test')
         if not show_title(screen):
             return 0
-        chart = select_chart(screen, chart_path, demo_path)
-        if chart is None:
-            return 0
-        if not demo_path.exists() and demo_path.resolve() == Path(chart['audio']).resolve():
-            create_demo(demo_path)
-        audio = AudioManager(chart['audio'])
-        play(screen, chart['notes'], audio, audio_offset_ms / 1000, auto_start=True)
+        while True:
+            chart = select_chart(screen, chart_path, demo_path)
+            if chart is None:
+                return 0
+            if not demo_path.exists() and demo_path.resolve() == Path(chart['audio']).resolve():
+                create_demo(demo_path)
+            audio = AudioManager(chart['audio'])
+            if play(screen, chart['notes'], audio, audio_offset_ms / 1000, auto_start=True) != 'back':
+                break
+            audio.close()
+            audio = None
     except (OSError, ValueError, KeyError, RuntimeError, pygame.error) as exc:
         print(f'Hand Beat error: {exc}', file=sys.stderr)
         return 1
@@ -62,6 +67,8 @@ def play(screen, notes, audio, audio_offset, *, auto_start=False):
             audio.stop()
             game = GameManager(notes)
             state = 'ready'
+        if controls.begin and state == 'result':
+            return 'back'
         if controls.begin and state == 'ready':
             state, start = 'countdown', stamp + 3
         if state == 'countdown' and stamp >= start:
@@ -88,6 +95,10 @@ def play(screen, notes, audio, audio_offset, *, auto_start=False):
 
 
 def draw(screen, font, game, state, now, held, cue_font, start_cue):
+    if state == 'result':
+        image = draw_result(game, stamp=now)
+        screen.blit(pygame.image.frombuffer(image, (640, 480), 'BGR'), (0, 0))
+        return
     screen.fill((0, 0, 0))
     for lane in range(4):
         x = lane * LANE_WIDTH
@@ -107,9 +118,6 @@ def draw(screen, font, game, state, now, held, cue_font, start_cue):
                 draw_note(screen, note, now)
         screen.set_clip(None)
         message = f'{now:.1f}s   {game.feedback}'
-    elif state == 'result':
-        counts = '   '.join(f'{grade} {count}' for grade, count in game.counts.items())
-        message = f'{counts}   Max combo {game.max_combo}'
 
     labels = (f'Score {game.score}   Combo {game.combo}   |   R reset   Esc quit', message)
     for index, label in enumerate(labels):

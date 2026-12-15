@@ -12,6 +12,7 @@
 from collections import deque
 
 HAND_LABELS = ('Left', 'Right')
+FIST_CONFIRM_SECONDS = 0.8
 
 ENABLE_OPEN_SWIPE = True       # 펼친 손 쓸기 사용 여부 (오입력이 많으면 False: 엄지 제스처만 사용)
 SWIPE_WINDOW = 0.35            # 이 시간 안에서 '가장 왼쪽/오른쪽 지점 -> 지금'의 이동으로 쓸기를 판정
@@ -196,15 +197,45 @@ class MenuGestures:
         return direction
 
 
+class ResultFist:
+    """Count a new fist only after seeing that hand open on the score screen."""
+
+    def __init__(self):
+        self.open_since = {}
+        self.armed = set()
+        self.fist_since = {}
+        self.progress = 0.
+
+    def update(self, hands, now):
+        self.progress = 0.
+        visible = {hand.get('label'): hand for hand in hands}
+        for label in HAND_LABELS:
+            hand = visible.get(label)
+            if not hand or hand.get('thumb'):
+                self.armed.discard(label)
+                self.open_since.pop(label, None)
+                self.fist_since.pop(label, None)
+            elif hand['shape'] == 'OPEN':
+                self.fist_since.pop(label, None)
+                if now - self.open_since.setdefault(label, now) >= READY_RELEASE_SEC:
+                    self.armed.add(label)
+            elif hand['shape'] == 'FIST':
+                self.open_since.pop(label, None)
+                if label in self.armed:
+                    held = now - self.fist_since.setdefault(label, now)
+                    self.progress = max(self.progress, min(1., held / FIST_CONFIRM_SECONDS))
+        return self.progress >= 1.
+
+
 class BackHold:
     """게임 플레이 중 뒤로가기: 엄지 아래(hand['thumb'] == 'DOWN')를 PLAY_BACK_SEC 동안 유지하면 True.
     한 번 True가 된 뒤에는 엄지를 거둘 때까지 다시 True가 되지 않는다."""
 
-    def __init__(self, seconds=PLAY_BACK_SEC, grace=PLAY_BACK_GRACE):
+    def __init__(self, seconds=PLAY_BACK_SEC, grace=PLAY_BACK_GRACE, *, latched=False):
         self.seconds, self.grace = seconds, grace
         self.since = None
         self.last_seen = -1e9
-        self.fired = False
+        self.fired = latched
         self.progress = 0.0
 
     def update(self, hands, now):
@@ -214,11 +245,11 @@ class BackHold:
                 self.since = now
         elif self.since is not None and now - self.last_seen > self.grace:
             self.since, self.fired = None, False
-        if self.since is None:
+        if self.since is None or self.fired:
             self.progress = 0.0
             return False
         self.progress = min(1.0, (now - self.since) / self.seconds)
-        if self.progress >= 1.0 and not self.fired:
+        if self.progress >= 1.0:
             self.fired = True
             return True
         return False

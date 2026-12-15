@@ -11,6 +11,19 @@ from interface.note_motion import project_x
 
 
 class GameUITests(unittest.TestCase):
+    def test_score_is_centered_without_the_gameplay_hud(self):
+        game = GameManager([])
+        game.score = 43200
+        frame = np.zeros((480, 640, 3), np.uint8)
+        with patch('interface.game_ui.draw_hud') as hud:
+            image = draw(frame, game, 0, 'result', [], 60, timestamp=1.)
+        hud.assert_not_called()
+        # The white digits occupy the middle of the canvas, including the comma.
+        y, x = np.nonzero(np.all(image[185:302] > 230, axis=2))
+        self.assertAlmostEqual((int(x.min()) + int(x.max())) / 2, 320, delta=6)
+        self.assertAlmostEqual(185 + (int(y.min()) + int(y.max())) / 2, 240, delta=10)
+        self.assertGreater(y.max() - y.min(), 70)
+
     def test_verdict_stays_visible_then_fades_back_to_the_stage(self):
         effects = PadEffects()
         effects.popups = [(0., (0,), 'PERFECT', 300)]

@@ -10,6 +10,52 @@ from settings import HIT_Y
 
 
 class SessionTests(unittest.TestCase):
+    def test_final_hold_stays_on_score_until_a_new_fist(self):
+        frame = np.zeros((480, 640, 3), np.uint8)
+        audio = Mock()
+        audio.busy.side_effect = [True, False]
+        notes = [dict(id=1, type='hold', lane=1, time=0., duration=.2)]
+        palm = dict(label='Left', center=(240, 200), shape='OPEN')
+        fist = dict(palm, shape='FIST')
+        frames = [palm, fist, fist, fist, fist, fist, None, fist, palm, palm, fist, fist, fist]
+        times = [0, 3, 3.1, 3.21, 3.5, 5, 6, 7, 8, 8.2, 8.3, 8.8, 9.11]
+        # Session start and audio.play() each read the clock once more.
+        with patch('game.session.time.monotonic', side_effect=[0, *times[:2], 3, *times[2:]]), \
+             patch('game.session.keyboard_input.poll_pygame', return_value=KeyboardInput()), \
+             patch('game.session.webcam.read', side_effect=[(frame, [h] if h else []) for h in frames]), \
+             patch('game.session.draw', return_value=frame) as draw, patch('game.session.present'):
+            self.assertEqual(play(notes, audio, object(), 0, auto_start=True, screen=Mock()), 'back')
+        calls = draw.call_args_list
+        self.assertEqual([c.args[3] for c in calls], ['countdown'] + ['playing'] * 3 + ['result'] * 8)
+        self.assertEqual(calls[-1].args[1].score, 600)
+        self.assertAlmostEqual(calls[-1].kwargs['result_progress'], .625)
+
+    def test_keyboard_result_waits_for_space(self):
+        audio = Mock()
+        audio.busy.return_value = False
+        keys = [KeyboardInput(pressed=[1]), KeyboardInput(pressed=[2]), KeyboardInput(begin=True)]
+        with patch('game.session.time.monotonic', side_effect=[0, 3, 3, 30, 31]), \
+             patch('game.session.keyboard_input.poll_pygame', side_effect=keys), \
+             patch('game.session.pygame.key.get_pressed', return_value=dict.fromkeys(LANE_KEYS, False)), \
+             patch('game.session.present') as present:
+            result = play([dict(type='tap', lane=1, time=0.)], audio, None, 0,
+                          auto_start=True, screen=Mock())
+        self.assertEqual(result, 'back')
+        self.assertEqual(present.call_count, 2)
+
+    def test_song_end_wins_over_back_gesture_and_space_returns_later(self):
+        audio = Mock()
+        audio.busy.side_effect = [True, False]
+        frame = np.zeros((480, 640, 3), np.uint8)
+        down = [dict(label='Left', center=(240, 200), shape='FIST', thumb='DOWN')]
+        keys = [KeyboardInput()] * 3 + [KeyboardInput(begin=True)]
+        with patch('game.session.time.monotonic', side_effect=[0, 3, 3, 4, 6, 7]), \
+             patch('game.session.keyboard_input.poll_pygame', side_effect=keys), \
+             patch('game.session.webcam.read', return_value=(frame, down)), \
+             patch('game.session.draw', return_value=frame) as draw, patch('game.session.present'):
+            self.assertEqual(play([], audio, object(), 0, auto_start=True, screen=Mock()), 'back')
+        self.assertEqual([c.args[3] for c in draw.call_args_list], ['playing', 'result', 'result'])
+
     def test_camera_worker_stops_before_release(self):
         order = Mock()
         with patch('game.session.cv2.VideoCapture', return_value=order.camera), \

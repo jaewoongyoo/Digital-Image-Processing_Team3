@@ -9,7 +9,7 @@ import pygame
 
 from game.game_manager import GameManager
 from gesture.gesture_detector import HandMotionDetector
-from gesture.menu_gestures import BackHold
+from gesture.menu_gestures import BackHold, ResultFist
 from interface import keyboard_input
 from interface.audio_manager import AudioManager, create_demo
 from interface.game_ui import draw, PadEffects
@@ -60,7 +60,6 @@ def run(chart_path, keyboard, camera_index, audio_offset_ms, demo_path):
                           camera_requested=not keyboard, auto_start=True, screen=title)
             if result != 'back':
                 break
-            # 엄지 아래로 뒤로가기: 곡 선택 화면으로 돌아간다
             audio.close()
             audio = None
             if camera is not None:
@@ -87,6 +86,7 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
         state, start = 'countdown', previous + 3
     effects = PadEffects()
     back_hold = BackHold()
+    result_fist = ResultFist()
     blank = np.zeros((480, 640, 3), dtype=np.uint8)
     camera_mode = camera_requested or camera is not None
     clock = pygame.time.Clock() if screen is not None else None
@@ -110,6 +110,7 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
             audio.stop()
             game, detector = GameManager(notes), HandMotionDetector()
             effects.clear()
+            back_hold = BackHold()
             state = 'ready'
         if controls.begin and state == 'ready':
             start, state = stamp + 3, 'countdown'
@@ -119,13 +120,13 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
             stamp = start
             state = 'playing'
 
-        if back_hold.update(hands, stamp):
-            audio.stop()
+        if state == 'result' and controls.begin:
             return 'back'
 
         now = stamp - start
         holding_hand = game.active['hand'] if game.active is not None else None
-        hand_actions, held_fists = detector.update(hands, stamp, holding_hand=holding_hand)
+        hand_actions, held_fists = ([], {}) if state == 'result' else detector.update(
+            hands, stamp, holding_hand=holding_hand)
         keyboard_actions = [(None, lane, None) for lane in controls.pressed] if keyboard_enabled else []
         actions = keyboard_actions + hand_actions
         down = pygame.key.get_pressed() if keyboard_enabled and state == 'playing' else None
@@ -160,12 +161,22 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
                     held_lanes.add(lane)
             if game.finished and not audio.busy():
                 state = 'result'
+                result_fist = ResultFist()
+                # A gesture from the last note must not skip the score screen.
+                back_hold = BackHold(latched=any(h.get('thumb') == 'DOWN' for h in hands))
+        if state == 'result' and result_fist.update(hands, stamp):
+            return 'back'
+        if back_hold.update(hands, stamp):
+            audio.stop()
+            return 'back'
         start_cue = state == 'playing' and stamp - start < START_CUE_SECONDS
         ready_hands = {label for label, gesture in detector.open_hands.items() if gesture.ready}
         image = draw(frame, game, now, state, hands, fps,
                      effects, held_lanes, stamp, camera_status=camera_status,
-                     start_cue=start_cue, input_lanes=input_lanes, ready_hands=ready_hands)
-        if back_hold.progress > 0:
+                     start_cue=start_cue, input_lanes=input_lanes, ready_hands=ready_hands,
+                     result_ready=bool(result_fist.armed),
+                     result_progress=max(result_fist.progress, back_hold.progress))
+        if state != 'result' and back_hold.progress > 0:
             # 엄지 아래를 유지하는 동안 '뒤로가기' 진행 상황 표시
             cv2.putText(image, f'BACK {round(back_hold.progress * 100)}%', (260, 95),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (120, 200, 255), 2, cv2.LINE_AA)
@@ -173,7 +184,9 @@ def play(notes, audio, camera, audio_offset, *, camera_requested=False, auto_sta
             surface = pygame.image.frombuffer(image, (640, 480), 'BGR')
             screen.blit(surface, (0, 0))
             present(screen)
-            if not camera_mode:
+            if state == 'result':
+                clock.tick(60)
+            elif not camera_mode:
                 clock.tick(90)
         else:
             cv2.imshow('Hand Beat', image)
